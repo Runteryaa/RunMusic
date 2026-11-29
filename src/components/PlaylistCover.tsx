@@ -7,6 +7,8 @@ interface PlaylistCoverProps {
   /** Listeye ait parça kimlikleri (ilk dört kapak gösterilir). */
   trackIds: string[];
   size: number;
+  /** Varsayılan "Beğenilenler" listesi: boşken müzik notası yerine kalp. */
+  isLiked?: boolean;
 }
 
 /**
@@ -16,13 +18,22 @@ interface PlaylistCoverProps {
  * kullanılır. Böylece kalıcı kayıtta kapak verisi tutmak gerekmez ve parçaların
  * kapakları düzenlendiğinde liste kapağı da kendiliğinden güncellenir.
  */
-export function PlaylistCover({ trackIds, size }: PlaylistCoverProps) {
+export function PlaylistCover({ trackIds, size, isLiked }: PlaylistCoverProps) {
   const covers = trackIds.slice(0, 4);
 
   if (covers.length === 0) {
     return (
-      <View style={[styles.empty, { width: size, height: size }]}>
-        <Ionicons name="musical-notes" size={size * 0.4} color="#71717a" />
+      <View
+        style={[
+          styles.empty,
+          { width: size, height: size },
+          isLiked && styles.emptyLiked,
+        ]}>
+        <Ionicons
+          name={isLiked ? 'heart' : 'musical-notes'}
+          size={size * 0.4}
+          color={isLiked ? '#ef4444' : '#71717a'}
+        />
       </View>
     );
   }
@@ -59,6 +70,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#27272a',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  emptyLiked: {
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
   },
   grid: {
     flexDirection: 'row',

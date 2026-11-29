@@ -41,6 +41,8 @@ import {
   MAX_PLAYLISTS,
   addTracks,
   createPlaylistRecord,
+  ensureLikedPlaylist,
+  likedPlaylistName,
   makePlaylistId,
   moveTrack,
   normalizePlaylistName,
@@ -319,10 +321,16 @@ interface AppState {
   /** Yeni liste oluşturur; ad geçersizse veya listeye sığmıyorsa null döner. */
   createPlaylist: (name: string) => string | null;
   renamePlaylist: (id: string, name: string) => boolean;
+  /** Liste siler. Varsayılan "Beğenilenler" listesi silinemez. */
   deletePlaylist: (id: string) => void;
   /** Listeye parçaları ekler; gerçekten eklenen (tekrarsız) sayıyı döner. */
   addTracksToPlaylist: (id: string, trackIds: string[]) => number;
   removeTrackFromPlaylist: (id: string, trackId: string) => void;
+  /**
+   * Parçayı listede varsa çıkarır, yoksa sona ekler. Parça artık listede ise
+   * `true` döner (kalp düğmesinin dolu/boş durumu için).
+   */
+  toggleTrackInPlaylist: (id: string, trackId: string) => boolean;
   /** Listede bir parçayı başka bir konuma taşır. */
   movePlaylistTrack: (id: string, from: number, to: number) => void;
 }
@@ -342,8 +350,10 @@ interface AppState {
  * başarılı olduktan sonra AsyncStorage kaydından düşer.
  * v24: kullanıcı çalma listeleri (`playlists`). Eski kayıtlarda alan yok;
  * migrasyon boş listeyle başlar, bozuk kayıtları normalize eder.
+ * v25: varsayılan "Beğenilenler" listesi (`isLiked`). Migrasyon listeyi
+ * yoksa oluşturur; oynatıcıdaki kalp düğmesi bu listeye dayanır.
  */
-const PERSIST_VERSION = 24;
+const PERSIST_VERSION = 25;
 
 export const useStore = create<AppState>()(
   persist(
@@ -724,8 +734,12 @@ export const useStore = create<AppState>()(
       },
       deletePlaylist: (id) =>
         set((state) => {
+          const target = state.playlists.find((playlist) => playlist.id === id);
+          // Varsayılan "Beğenilenler" listesi silinemez: oynatıcıdaki kalp
+          // düğmesi bu listeye dayanır ve her açılışta yeniden oluşturulurdu.
+          if (!target || target.isLiked) return state;
           const playlists = state.playlists.filter((playlist) => playlist.id !== id);
-          return playlists.length === state.playlists.length ? state : { playlists };
+          return { playlists };
         }),
       addTracksToPlaylist: (id, trackIds) => {
         let added = 0;
@@ -753,6 +767,33 @@ export const useStore = create<AppState>()(
             ? { playlists }
             : state;
         }),
+      toggleTrackInPlaylist: (id, trackId) => {
+        const key = String(trackId || '').trim();
+        if (!key) return false;
+        let contained = false;
+        set((state) => {
+          const playlists = state.playlists.map((playlist) => {
+            if (playlist.id !== id) return playlist;
+            if (playlist.trackIds.includes(key)) {
+              contained = false;
+              return {
+                ...playlist,
+                trackIds: playlist.trackIds.filter((entry) => entry !== key),
+                updatedAt: Date.now(),
+              };
+            }
+            const nextIds = addTracks(playlist.trackIds, [key]);
+            contained = nextIds.length > playlist.trackIds.length;
+            return contained
+              ? { ...playlist, trackIds: nextIds, updatedAt: Date.now() }
+              : playlist;
+          });
+          return playlists.some((playlist, index) => playlist !== state.playlists[index])
+            ? { playlists }
+            : state;
+        });
+        return contained;
+      },
       movePlaylistTrack: (id, from, to) =>
         set((state) => {
           const playlists = state.playlists.map((playlist) => {
@@ -886,7 +927,11 @@ export const useStore = create<AppState>()(
           lyricsCache: normalizeLyricsCache(incoming.lyricsCache),
           lyricsOffsets: normalizeLyricsOffsets(incoming.lyricsOffsets),
           // v24: çalma listeleri. Eski kayıtlarda yok; bozuk girdiler ayıklanır.
-          playlists: normalizePlaylists(incoming.playlists),
+          // v25: varsayılan "Beğenilenler" listesi garanti edilir.
+          playlists: ensureLikedPlaylist(
+            normalizePlaylists(incoming.playlists),
+            likedPlaylistName(incomingPrefs.appLanguage)
+          ),
         };
 
         console.log(
@@ -963,6 +1008,18 @@ async function bootstrapLyricsStorage(): Promise<void> {
 function finishHydration(): void {
   if (hydrationHandled) return;
   hydrationHandled = true;
+
+  // Yeni kurulumda `migrate` çalışmaz; varsayılan "Beğenilenler" listesi
+  // burada garanti edilir. Mevcut liste varsa dizi kimliği değişmez, gereksiz
+  // bir yazma tetiklenmez.
+  const current = useStore.getState();
+  const ensuredPlaylists = ensureLikedPlaylist(
+    current.playlists,
+    likedPlaylistName(current.preferences.appLanguage)
+  );
+  if (ensuredPlaylists !== current.playlists) {
+    useStore.setState({ playlists: ensuredPlaylists });
+  }
 
   const bootstrap = (lyricsBootstrapPromise ??= bootstrapLyricsStorage());
   bootstrap

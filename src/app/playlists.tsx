@@ -104,15 +104,20 @@ export default function PlaylistsScreen() {
 
   const openPlaylistMenu = useCallback(
     (playlist: Playlist) => {
-      Alert.alert(playlist.name, undefined, [
+      const buttons: Parameters<typeof Alert.alert>[2] = [
         { text: t('playlists.rename'), onPress: () => openRename(playlist) },
-        {
+      ];
+      // Varsayılan "Beğenilenler" listesi silinemez (oynatıcıdaki kalp buna
+      // bağlı ve her açılışta yeniden oluşturulurdu).
+      if (!playlist.isLiked) {
+        buttons.push({
           text: t('common.delete'),
           style: 'destructive',
           onPress: () => confirmDelete(playlist),
-        },
-        { text: t('common.cancel'), style: 'cancel' },
-      ]);
+        });
+      }
+      buttons.push({ text: t('common.cancel'), style: 'cancel' });
+      Alert.alert(playlist.name, undefined, buttons);
     },
     [confirmDelete, openRename, t]
   );
@@ -128,11 +133,16 @@ export default function PlaylistsScreen() {
           }
           onLongPress={() => openPlaylistMenu(item)}
           delayLongPress={350}>
-          <PlaylistCover trackIds={item.trackIds} size={64} />
+          <PlaylistCover trackIds={item.trackIds} size={64} isLiked={item.isLiked} />
           <View style={styles.cardTextBox}>
-            <Text style={styles.cardTitle} numberOfLines={1}>
-              {item.name}
-            </Text>
+            <View style={styles.cardTitleRow}>
+              {item.isLiked && (
+                <Ionicons name="heart" size={13} color="#ef4444" style={styles.cardTitleHeart} />
+              )}
+              <Text style={styles.cardTitle} numberOfLines={1}>
+                {item.name}
+              </Text>
+            </View>
             <Text style={styles.cardSubtitle}>
               {t('playlists.song_count', { count: String(count) })}
             </Text>
@@ -317,6 +327,14 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 16,
     fontWeight: '700',
+    flexShrink: 1,
+  },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  cardTitleHeart: {
+    marginRight: 5,
   },
   cardSubtitle: {
     color: '#a1a1aa',

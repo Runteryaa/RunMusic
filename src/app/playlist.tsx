@@ -251,7 +251,13 @@ export default function PlaylistDetailScreen() {
 
   const listHeader = (
     <View style={styles.header}>
-      <PlaylistCover trackIds={playlist.trackIds} size={120} />
+      <PlaylistCover trackIds={playlist.trackIds} size={120} isLiked={playlist.isLiked} />
+      {playlist.isLiked ? (
+        <View style={styles.likedBadge}>
+          <Ionicons name="heart" size={11} color="#ef4444" />
+          <Text style={styles.likedBadgeText}>{t('playlists.liked_title')}</Text>
+        </View>
+      ) : null}
       <Text style={styles.title} numberOfLines={2}>
         {playlist.name}
       </Text>
@@ -358,6 +364,22 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     textAlign: 'center',
     marginTop: 14,
+  },
+  likedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 9,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+  },
+  likedBadgeText: {
+    color: '#ef4444',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
   subtitle: {
     color: '#a1a1aa',

@@ -2356,6 +2356,8 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
   const autoAddToQueue = useStore((s) => s.preferences.autoAddToQueue !== false);
   const unlockDynamicColor = useStore((s) => s.unlockDynamicColor);
   const dismissDynamicColorBanner = useStore((s) => s.dismissDynamicColorBanner);
+  const playlists = useStore((s) => s.playlists);
+  const toggleTrackInPlaylist = useStore((s) => s.toggleTrackInPlaylist);
 
   const [isLoadingDynamicAd, setIsLoadingDynamicAd] = useState(false);
 
@@ -3257,6 +3259,37 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
 
   const resolvedTrackId =
     player.activeTrack?.id || currentAsset?.id || localActiveTrack?.id || localActiveTrack?.url || '';
+
+  /**
+   * Çalma listelerinde kullanılan parça kimliği.
+   *
+   * Listeler kütüphane varlık kimliğiyle çalışır; bu yüzden önce eşleşen
+   * `currentAsset`, sonra kuyruk kimliği kullanılır.
+   */
+  const playlistTrackId = currentAsset?.id || resolvedTrackId;
+
+  /** Tek liste varsa kalp düğmesi doğrudan ona ekler/çıkarır. */
+  const singlePlaylist = playlists.length === 1 ? playlists[0] : null;
+  const isTrackLiked = Boolean(
+    singlePlaylist && playlistTrackId && singlePlaylist.trackIds.includes(playlistTrackId)
+  );
+
+  /**
+   * Mini kapağın köşesindeki hızlı ekleme düğmesi.
+   *
+   * Kullanıcının tek listesi varsa (varsayılan "Beğenilenler") modal açmadan
+   * doğrudan ekler/çıkarır. Birden fazla liste varsa seçim modali açılır.
+   * Uzun basış her durumda modali açar; böylece tek listeyken de başka bir
+   * listeye eklemek veya yeni liste oluşturmak mümkündür.
+   */
+  const handleQuickAddToPlaylist = useCallback(() => {
+    const current = useStore.getState().playlists;
+    if (current.length === 1 && playlistTrackId) {
+      toggleTrackInPlaylist(current[0].id, playlistTrackId);
+      return;
+    }
+    setIsAddToPlaylistOpen(true);
+  }, [playlistTrackId, toggleTrackInPlaylist]);
 
   const activeMeta = player.isRemote
     ? undefined
@@ -5829,6 +5862,32 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                     iconSize={26}
                   />
                 </TouchableOpacity>
+
+                {/*
+                  Mini kapağın köşesindeki hızlı çalma listesi düğmesi.
+                  Tek liste varsa kalp (doğrudan "Beğenilenler"), birden fazla
+                  liste varsa "+" (seçim modali) gösterilir.
+                */}
+                {!player.isRemote && (
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={handleQuickAddToPlaylist}
+                    onLongPress={() => setIsAddToPlaylistOpen(true)}
+                    delayLongPress={300}
+                    disabled={!playlistTrackId}
+                    hitSlop={{ top: 6, left: 6, right: 10, bottom: 10 }}
+                    accessibilityLabel={t('playlists.quick_add')}
+                    style={[
+                      styles.miniCoverQuickAdd,
+                      isTrackLiked && styles.miniCoverQuickAddLiked,
+                    ]}>
+                    <Ionicons
+                      name={singlePlaylist ? (isTrackLiked ? 'heart' : 'heart-outline') : 'add'}
+                      size={singlePlaylist ? 15 : 17}
+                      color="#ffffff"
+                    />
+                  </TouchableOpacity>
+                )}
               </Animated.View>
             </View>
           </Animated.View>
@@ -7054,6 +7113,28 @@ const styles = StyleSheet.create({
     elevation: 8,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
+  },
+  miniCoverQuickAdd: {
+    position: 'absolute',
+    right: -7,
+    bottom: -7,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(18, 18, 21, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    elevation: 10,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.5,
+    shadowRadius: 4,
+  },
+  miniCoverQuickAddLiked: {
+    backgroundColor: '#ef4444',
+    borderColor: 'rgba(239, 68, 68, 0.9)',
   },
   scrubberBox: {
     marginBottom: 6,

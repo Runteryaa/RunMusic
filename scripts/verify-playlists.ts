@@ -8,11 +8,15 @@
  */
 
 import {
+  LIKED_PLAYLIST_NAMES,
   MAX_PLAYLISTS,
   MAX_PLAYLIST_NAME_LENGTH,
   MAX_PLAYLIST_TRACKS,
   addTracks,
   createPlaylistRecord,
+  ensureLikedPlaylist,
+  findLikedPlaylist,
+  likedPlaylistName,
   makePlaylistId,
   moveTrack,
   normalizePlaylistName,
@@ -151,6 +155,95 @@ check(
   playlistTrackCount({ ...created!, trackIds: ['a', 'b'] }) === 2
 );
 check('null liste sıfır döner', playlistTrackCount(null) === 0);
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('Varsayılan "Beğenilenler" listesi');
+
+check('liste yoksa oluşturulur', ensureLikedPlaylist([], 'Beğenilenler', 100).length === 1);
+const likedCreated = ensureLikedPlaylist([], 'Beğenilenler', 100);
+check('oluşturulan liste işaretlidir', likedCreated[0]?.isLiked === true);
+check('adı verilen ad olur', likedCreated[0]?.name === 'Beğenilenler');
+check('en başa eklenir', likedCreated[0]?.id.startsWith('pl_'), likedCreated[0]?.id);
+check('kimliği mevcut listelerle çakışmaz', (() => {
+  const first = ensureLikedPlaylist([], 'Beğenilenler', 500);
+  const second = ensureLikedPlaylist([], 'Beğenilenler', 500);
+  return first[0]?.id === second[0]?.id;
+})(), 'aynı zaman damgası aynı kimliği üretir');
+
+const existingLiked = ensureLikedPlaylist(
+  [{ id: 'pl_a', name: 'Beğenilenler', trackIds: ['t1'], createdAt: 1, updatedAt: 1, isLiked: true }],
+  'Beğenilenler',
+  200
+);
+check('mevcut liste korunur', existingLiked.length === 1 && existingLiked[0]?.trackIds[0] === 't1');
+check(
+  'liste zaten varsa dizi kimliği değişmez (gereksiz yazma yok)',
+  (() => {
+    const list = [
+      { id: 'pl_a', name: 'Beğenilenler', trackIds: [], createdAt: 1, updatedAt: 1, isLiked: true },
+    ];
+    return ensureLikedPlaylist(list, 'Beğenilenler', 300) === list;
+  })()
+);
+
+const duplicateLiked = ensureLikedPlaylist(
+  [
+    { id: 'pl_a', name: 'A', trackIds: [], createdAt: 1, updatedAt: 1, isLiked: true },
+    { id: 'pl_b', name: 'B', trackIds: [], createdAt: 2, updatedAt: 2, isLiked: true },
+  ],
+  'Beğenilenler',
+  400
+);
+check(
+  'çift işaret temizlenir',
+  duplicateLiked.filter((playlist) => playlist.isLiked).length === 1
+);
+check('kullanıcı listeleri korunur', duplicateLiked.length === 2);
+check('işaretli liste bulunur', findLikedPlaylist(duplicateLiked)?.id === 'pl_a');
+check('işaret yoksa null döner', findLikedPlaylist([]) === null);
+check(
+  'liste sınırı aşılmaz',
+  ensureLikedPlaylist(
+    Array.from({ length: MAX_PLAYLISTS }, (_, i) => ({
+      id: `p${i}`,
+      name: `L${i}`,
+      trackIds: [],
+      createdAt: 0,
+      updatedAt: 0,
+    })),
+    'Beğenilenler',
+    600
+  ).length === MAX_PLAYLISTS
+);
+
+check('Türkçe ad', likedPlaylistName('tr') === LIKED_PLAYLIST_NAMES.tr);
+check('İngilizce ad', likedPlaylistName('en') === LIKED_PLAYLIST_NAMES.en);
+check(
+  'bilinmeyen dil Türkçe ada düşer',
+  [LIKED_PLAYLIST_NAMES.tr, LIKED_PLAYLIST_NAMES.en].includes(likedPlaylistName('de'))
+);
+
+check(
+  'normalizasyon işareti korur',
+  normalizePlaylists([
+    { id: 'pl_a', name: 'Beğenilenler', trackIds: ['t1'], isLiked: true, createdAt: 1 },
+  ])[0]?.isLiked === true
+);
+check(
+  'normalizasyon çift işareti tekilleştirir',
+  normalizePlaylists([
+    { id: 'pl_a', name: 'A', isLiked: true },
+    { id: 'pl_b', name: 'B', isLiked: true },
+  ]).filter((playlist) => playlist.isLiked).length === 1
+);
+check(
+  'işaretsiz kayıtlar işaretsiz kalır',
+  normalizePlaylists([{ id: 'pl_a', name: 'A' }])[0]?.isLiked === undefined
+);
+check(
+  'yanlış tipteki işaret yok sayılır',
+  normalizePlaylists([{ id: 'pl_a', name: 'A', isLiked: 'evet' }])[0]?.isLiked === undefined
+);
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('');

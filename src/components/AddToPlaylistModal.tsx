@@ -15,7 +15,7 @@ import { useStore } from '../store/useStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { useTranslation } from '../services/i18n';
 import { MAX_PLAYLISTS, playlistTrackCount } from '../services/playlists';
-import { TrackArtwork } from './TrackArtwork';
+import { PlaylistCover } from './PlaylistCover';
 
 interface AddToPlaylistModalProps {
   visible: boolean;
@@ -188,19 +188,16 @@ export function AddToPlaylistModal({
                 const allIn =
                   uniqueTrackIds.length > 0 &&
                   uniqueTrackIds.every((id) => playlist.trackIds.includes(id));
-                const firstTrackId = playlist.trackIds[0];
                 return (
                   <TouchableOpacity
                     key={playlist.id}
                     style={[styles.row, { borderColor: theme.border }]}
                     onPress={() => handlePick(playlist.id)}>
-                    {firstTrackId ? (
-                      <TrackArtwork trackId={firstTrackId} size={44} borderRadius={10} />
-                    ) : (
-                      <View style={styles.coverPlaceholder}>
-                        <Ionicons name="musical-notes" size={20} color="#71717a" />
-                      </View>
-                    )}
+                    <PlaylistCover
+                      trackIds={playlist.trackIds}
+                      size={44}
+                      isLiked={playlist.isLiked}
+                    />
                     <View style={styles.rowTextBox}>
                       <Text style={styles.rowTitle} numberOfLines={1}>
                         {playlist.name}

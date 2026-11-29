@@ -19,6 +19,37 @@ export interface Playlist {
   trackIds: string[];
   createdAt: number;
   updatedAt: number;
+  /**
+   * Varsayılan "Beğenilenler" listesi. Silinemez; oynatıcıdaki kalp düğmesi
+   * doğrudan bu listeye ekler/çıkarır. Kullanıcı yalnızca adını değiştirebilir.
+   */
+  isLiked?: boolean;
+}
+
+/** Varsayılan "Beğenilenler" listesinin dillerdeki adı. */
+export const LIKED_PLAYLIST_NAMES: Record<'tr' | 'en', string> = {
+  tr: 'Beğenilenler',
+  en: 'Liked Songs',
+};
+
+/** Verilen dil için varsayılan liste adını döner. */
+export function likedPlaylistName(language: string | null | undefined): string {
+  if (language === 'en') return LIKED_PLAYLIST_NAMES.en;
+  if (language === 'tr') return LIKED_PLAYLIST_NAMES.tr;
+  // 'system' (veya bilinmeyen): cihaz diline bak. i18n modülü store'u import
+  // ettiği için burada yalnızca Intl kullanılır (döngüsel import olmasın).
+  try {
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale || '';
+    if (locale.toLowerCase().startsWith('en')) return LIKED_PLAYLIST_NAMES.en;
+  } catch {
+    // Intl yoksa Türkçe ada düş.
+  }
+  return LIKED_PLAYLIST_NAMES.tr;
+}
+
+/** Varsayılan "Beğenilenler" listesini bulur; yoksa `null` döner. */
+export function findLikedPlaylist(playlists: Playlist[]): Playlist | null {
+  return playlists.find((playlist) => playlist.isLiked) ?? null;
 }
 
 /** Çalma listesi adı için üst sınır (klavye/başlık taşmasını önler). */
@@ -67,6 +98,7 @@ export function normalizePlaylists(input: unknown): Playlist[] {
   if (!Array.isArray(input)) return [];
   const seenIds = new Set<string>();
   const result: Playlist[] = [];
+  let likedSeen = false;
 
   for (const raw of input) {
     if (!raw || typeof raw !== 'object') continue;
@@ -86,18 +118,60 @@ export function normalizePlaylists(input: unknown): Playlist[] {
         ? entry.updatedAt
         : createdAt;
 
+    // En fazla BİR varsayılan liste olabilir; bozuk/eski kayıttan gelen
+    // ikinci "Beğenilenler" işareti normal bir listeye düşer.
+    const isLiked = entry.isLiked === true;
+    const keepLiked = isLiked && !likedSeen;
+    if (keepLiked) likedSeen = true;
+
     result.push({
       id,
       name,
       trackIds: normalizeTrackIds(entry.trackIds),
       createdAt,
       updatedAt,
+      ...(keepLiked ? { isLiked: true } : {}),
     });
 
     if (result.length >= MAX_PLAYLISTS) break;
   }
 
   return result;
+}
+
+/**
+ * Varsayılan "Beğenilenler" listesinin her zaman var olmasını garanti eder.
+ *
+ * Liste eksikse (ilk kurulum, eski kayıt ya da bozuk veri) en başa eklenir.
+ * Mevcut liste korunur; adı kullanıcı tarafından değiştirilmiş olabilir, bu
+ * yüzden `name` yalnızca yeni kayıt oluşturulurken kullanılır.
+ */
+export function ensureLikedPlaylist(
+  playlists: Playlist[],
+  name: string,
+  now: number = Date.now()
+): Playlist[] {
+  const list = Array.isArray(playlists) ? playlists : [];
+  const existing = list.find((playlist) => playlist.isLiked);
+  if (existing) {
+    // Birden fazla işaret varsa (bozuk kayıt) yalnızca ilkini bırak.
+    const hasDuplicate = list.some((playlist) => playlist !== existing && playlist.isLiked);
+    if (!hasDuplicate) return list;
+    return list.map((playlist) =>
+      playlist === existing ? playlist : { ...playlist, isLiked: undefined }
+    );
+  }
+
+  const id = makePlaylistId(list.map((playlist) => playlist.id), now);
+  const liked: Playlist = {
+    id,
+    name: normalizePlaylistName(name) ?? LIKED_PLAYLIST_NAMES.tr,
+    trackIds: [],
+    createdAt: now,
+    updatedAt: now,
+    isLiked: true,
+  };
+  return [liked, ...list].slice(0, MAX_PLAYLISTS);
 }
 
 /**
