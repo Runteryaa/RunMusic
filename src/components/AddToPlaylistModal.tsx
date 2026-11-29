@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -45,16 +47,19 @@ export function AddToPlaylistModal({
   const playlists = useStore((state) => state.playlists);
   const createPlaylist = useStore((state) => state.createPlaylist);
   const addTracksToPlaylist = useStore((state) => state.addTracksToPlaylist);
+  const removeTracksFromPlaylist = useStore((state) => state.removeTracksFromPlaylist);
 
   const [newName, setNewName] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [statusIsError, setStatusIsError] = useState(false);
+  const [lastToggledId, setLastToggledId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
     setNewName('');
     setStatus(null);
     setStatusIsError(false);
+    setLastToggledId(null);
   }, [visible]);
 
   const uniqueTrackIds = useMemo(
@@ -62,10 +67,26 @@ export function AddToPlaylistModal({
     [trackIds]
   );
 
+  /**
+   * Satıra dokunmak açma/kapama gibidir: parça(lar) listede yoksa eklenir,
+   * tamamı listedeyse çıkarılır. Böylece seçicide yanlışlıkla eklenen şarkı
+   * aynı yerden geri alınabilir.
+   */
   const handlePick = (playlistId: string) => {
     if (uniqueTrackIds.length === 0) return;
-    const added = addTracksToPlaylist(playlistId, uniqueTrackIds);
+    const playlist = playlists.find((entry) => entry.id === playlistId);
+    if (!playlist) return;
+    setLastToggledId(playlistId);
     setStatusIsError(false);
+
+    const allIn = uniqueTrackIds.every((id) => playlist.trackIds.includes(id));
+    if (allIn) {
+      const removed = removeTracksFromPlaylist(playlistId, uniqueTrackIds);
+      setStatus(t('playlists.removed_count', { count: String(removed) }));
+      return;
+    }
+
+    const added = addTracksToPlaylist(playlistId, uniqueTrackIds);
     if (added === 0) {
       setStatus(t('playlists.already_added'));
     } else {
@@ -98,146 +119,167 @@ export function AddToPlaylistModal({
       transparent
       animationType="fade"
       onRequestClose={onClose}>
-      <TouchableOpacity
-        style={styles.backdrop}
-        activeOpacity={1}
-        onPress={onClose}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <TouchableOpacity
+          style={styles.backdrop}
           activeOpacity={1}
-          style={[
-            styles.sheet,
-            { borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 16) },
-          ]}
-          onPress={(event) => event.stopPropagation()}>
-          <View style={styles.header}>
-            <View style={styles.headerTextBox}>
-              <Text style={styles.title}>{t('playlists.add_to_playlist_title')}</Text>
-              {!!trackTitle && (
-                <Text style={styles.subtitle} numberOfLines={1}>
-                  {trackTitle}
-                </Text>
-              )}
+          onPress={onClose}>
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[
+              styles.sheet,
+              { borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 16) },
+            ]}
+            onPress={(event) => event.stopPropagation()}>
+            <View style={styles.header}>
+              <View style={styles.headerTextBox}>
+                <Text style={styles.title}>{t('playlists.add_to_playlist_title')}</Text>
+                {!!trackTitle && (
+                  <Text style={styles.subtitle} numberOfLines={1}>
+                    {trackTitle}
+                  </Text>
+                )}
+              </View>
+              <TouchableOpacity
+                style={styles.closeButton}
+                onPress={onClose}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Ionicons name="close" size={20} color="rgba(255,255,255,0.7)" />
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity
-              style={styles.closeButton}
-              onPress={onClose}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-              <Ionicons name="close" size={20} color="rgba(255,255,255,0.7)" />
-            </TouchableOpacity>
-          </View>
 
-          <View style={[styles.createRow, { borderColor: theme.border }]}>
-            <TextInput
-              style={styles.input}
-              value={newName}
-              onChangeText={(text) => {
-                setNewName(text);
-                if (statusIsError) {
-                  setStatus(null);
-                  setStatusIsError(false);
-                }
-              }}
-              placeholder={t('playlists.name_placeholder')}
-              placeholderTextColor="#71717a"
-              maxLength={60}
-              returnKeyType="done"
-              onSubmitEditing={handleCreate}
-            />
-            <TouchableOpacity
-              style={[
-                styles.createButton,
-                {
-                  backgroundColor: newName.trim() ? theme.primary : 'rgba(255,255,255,0.08)',
-                },
-              ]}
-              onPress={handleCreate}
-              disabled={!newName.trim()}>
-              <Ionicons
-                name="add"
-                size={20}
-                color={newName.trim() ? '#000000' : '#71717a'}
+            <Text style={styles.hintText}>{t('playlists.toggle_hint')}</Text>
+
+            <View style={[styles.createRow, { borderColor: theme.border }]}>
+              <TextInput
+                style={styles.input}
+                value={newName}
+                onChangeText={(text) => {
+                  setNewName(text);
+                  if (statusIsError) {
+                    setStatus(null);
+                    setStatusIsError(false);
+                  }
+                }}
+                placeholder={t('playlists.name_placeholder')}
+                placeholderTextColor="#71717a"
+                maxLength={60}
+                returnKeyType="done"
+                onSubmitEditing={handleCreate}
               />
+              <TouchableOpacity
+                style={[
+                  styles.createButton,
+                  {
+                    backgroundColor: newName.trim() ? theme.primary : 'rgba(255,255,255,0.08)',
+                  },
+                ]}
+                onPress={handleCreate}
+                disabled={!newName.trim()}>
+                <Ionicons
+                  name="add"
+                  size={20}
+                  color={newName.trim() ? '#000000' : '#71717a'}
+                />
+                <Text
+                  style={[
+                    styles.createButtonText,
+                    { color: newName.trim() ? '#000000' : '#71717a' },
+                  ]}>
+                  {t('playlists.create')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {!!status && (
               <Text
                 style={[
-                  styles.createButtonText,
-                  { color: newName.trim() ? '#000000' : '#71717a' },
+                  styles.statusText,
+                  { color: statusIsError ? '#ef4444' : '#10b981' },
                 ]}>
-                {t('playlists.create')}
+                {status}
               </Text>
+            )}
+
+            {playlists.length === 0 ? (
+              <Text style={styles.emptyText}>{t('playlists.empty_desc')}</Text>
+            ) : (
+              <ScrollView
+                style={styles.list}
+                contentContainerStyle={styles.listContent}
+                keyboardShouldPersistTaps="handled">
+                {playlists.map((playlist) => {
+                  const allIn =
+                    uniqueTrackIds.length > 0 &&
+                    uniqueTrackIds.every((id) => playlist.trackIds.includes(id));
+                  const justToggled = lastToggledId === playlist.id;
+                  return (
+                    <TouchableOpacity
+                      key={playlist.id}
+                      style={[
+                        styles.row,
+                        { borderColor: theme.border },
+                        allIn && { backgroundColor: `${theme.primary}12` },
+                        justToggled && { backgroundColor: `${theme.primary}24` },
+                      ]}
+                      onPress={() => handlePick(playlist.id)}>
+                      <PlaylistCover
+                        trackIds={playlist.trackIds}
+                        size={44}
+                        isLiked={playlist.isLiked}
+                      />
+                      <View style={styles.rowTextBox}>
+                        <Text style={styles.rowTitle} numberOfLines={1}>
+                          {playlist.name}
+                        </Text>
+                        <Text style={styles.rowSubtitle}>
+                          {t('playlists.song_count', {
+                            count: String(playlistTrackCount(playlist)),
+                          })}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={allIn ? 'checkmark-circle' : 'add-circle-outline'}
+                        size={24}
+                        color={allIn ? '#10b981' : theme.primary}
+                      />
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
             </TouchableOpacity>
-          </View>
-
-          {!!status && (
-            <Text
-              style={[
-                styles.statusText,
-                { color: statusIsError ? '#ef4444' : '#10b981' },
-              ]}>
-              {status}
-            </Text>
-          )}
-
-          {playlists.length === 0 ? (
-            <Text style={styles.emptyText}>{t('playlists.empty_desc')}</Text>
-          ) : (
-            <ScrollView
-              style={styles.list}
-              contentContainerStyle={styles.listContent}
-              keyboardShouldPersistTaps="handled">
-              {playlists.map((playlist) => {
-                const allIn =
-                  uniqueTrackIds.length > 0 &&
-                  uniqueTrackIds.every((id) => playlist.trackIds.includes(id));
-                return (
-                  <TouchableOpacity
-                    key={playlist.id}
-                    style={[styles.row, { borderColor: theme.border }]}
-                    onPress={() => handlePick(playlist.id)}>
-                    <PlaylistCover
-                      trackIds={playlist.trackIds}
-                      size={44}
-                      isLiked={playlist.isLiked}
-                    />
-                    <View style={styles.rowTextBox}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>
-                        {playlist.name}
-                      </Text>
-                      <Text style={styles.rowSubtitle}>
-                        {t('playlists.song_count', {
-                          count: String(playlistTrackCount(playlist)),
-                        })}
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name={allIn ? 'checkmark-circle' : 'add-circle-outline'}
-                      size={24}
-                      color={allIn ? '#10b981' : theme.primary}
-                    />
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
         </TouchableOpacity>
-      </TouchableOpacity>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
   sheet: {
-    maxHeight: '78%',
+    maxHeight: '82%',
+    flexShrink: 1,
     backgroundColor: '#18181b',
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     paddingTop: 16,
     paddingHorizontal: 18,
+  },
+  hintText: {
+    color: '#71717a',
+    fontSize: 12,
+    marginBottom: 10,
   },
   header: {
     flexDirection: 'row',
@@ -298,6 +340,7 @@ const styles = StyleSheet.create({
   },
   list: {
     flexGrow: 0,
+    flexShrink: 1,
   },
   listContent: {
     paddingBottom: 8,

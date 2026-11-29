@@ -16,8 +16,10 @@ import {
   createPlaylistRecord,
   ensureLikedPlaylist,
   findLikedPlaylist,
+  isTrackInAnyPlaylist,
   likedPlaylistName,
   makePlaylistId,
+  mostRecentPlaylist,
   moveTrack,
   normalizePlaylistName,
   normalizePlaylists,
@@ -25,7 +27,14 @@ import {
   partitionPlaylistTracks,
   playlistTrackCount,
   removeTrack,
+  removeTracks,
 } from '../src/services/playlists';
+import {
+  consumeBackTarget,
+  getNavigationHistory,
+  recordNavigation,
+  resetNavigationHistory,
+} from '../src/services/navHistory';
 
 let failures = 0;
 
@@ -244,6 +253,69 @@ check(
   'yanlış tipteki işaret yok sayılır',
   normalizePlaylists([{ id: 'pl_a', name: 'A', isLiked: 'evet' }])[0]?.isLiked === undefined
 );
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('Toplu kaldırma ve son kullanılan liste');
+
+check(
+  'tek geçişte birden fazla parça çıkarılır',
+  JSON.stringify(removeTracks(['a', 'b', 'c', 'd'], ['b', 'd'])) === JSON.stringify(['a', 'c'])
+);
+check('olmayan parça kaldırma listeyi değiştirmez', removeTracks(['a'], ['z']).length === 1);
+check('boş girdi listeyi korur', JSON.stringify(removeTracks(['a'], [])) === JSON.stringify(['a']));
+check(
+  'geçersiz girdi normalize edilir',
+  JSON.stringify(removeTracks(['a', 'a', 'b'], 'x' as unknown)) === JSON.stringify(['a', 'b'])
+);
+check('tek parça kaldırma hâlâ çalışır', JSON.stringify(removeTrack(['a', 'b'], 'a')) === JSON.stringify(['b']));
+
+const recentPlaylists = normalizePlaylists([
+  { id: 'old', name: 'Eski', trackIds: [], createdAt: 10, updatedAt: 10 },
+  { id: 'new', name: 'Yeni', trackIds: [], createdAt: 20, updatedAt: 50 },
+  { id: 'mid', name: 'Orta', trackIds: [], createdAt: 30, updatedAt: 30 },
+]);
+check('en son güncellenen liste seçilir', mostRecentPlaylist(recentPlaylists)?.id === 'new');
+check('boş listede hedef yok', mostRecentPlaylist([]) === null);
+check(
+  'aynı güncelleme zamanında yeni oluşturulan kazanır',
+  mostRecentPlaylist(
+    normalizePlaylists([
+      { id: 'first', name: 'A', createdAt: 10, updatedAt: 40 },
+      { id: 'second', name: 'B', createdAt: 20, updatedAt: 40 },
+    ])
+  )?.id === 'second'
+);
+
+check(
+  'parça herhangi bir listede bulunur',
+  isTrackInAnyPlaylist(recentPlaylists, 'x') === false &&
+    isTrackInAnyPlaylist(
+      [{ ...recentPlaylists[0], trackIds: ['x'] }],
+      'x'
+    ) === true
+);
+check('boş parça kimliği hiçbir listede sayılmaz', isTrackInAnyPlaylist(recentPlaylists, '') === false);
+
+// ─────────────────────────────────────────────────────────────────────────────
+section('Geri tuşu rota geçmişi');
+
+resetNavigationHistory();
+recordNavigation('/');
+recordNavigation('/settings');
+recordNavigation('/statistics');
+recordNavigation('/wrapped');
+check('rota geçmişi sırayla kaydedilir', getNavigationHistory().length === 4);
+check('aynı rota tekrar kaydedilmez', (recordNavigation('/wrapped'), getNavigationHistory().length === 4));
+check('Wrapped geri tuşunda istatistiklere döner', consumeBackTarget('/wrapped') === '/statistics');
+check('istatistiklerden ayarlara dönülür', consumeBackTarget('/statistics') === '/settings');
+check('ayarlardan kütüphaneye dönülür', consumeBackTarget('/settings') === '/');
+check('geçmiş tükendiğinde hedef yok', consumeBackTarget('/') === null);
+
+resetNavigationHistory(['/']);
+recordNavigation('/playlists');
+recordNavigation('/playlist');
+check('liste detayından listelere dönülür', consumeBackTarget('/playlist') === '/playlists');
+resetNavigationHistory();
 
 // ─────────────────────────────────────────────────────────────────────────────
 console.log('');

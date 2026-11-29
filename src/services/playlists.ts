@@ -235,6 +235,43 @@ export function removeTrack(existing: string[], trackId: string): string[] {
   return existing.filter((id) => id !== trackId);
 }
 
+/** Listedeki birden fazla parçayı tek geçişte kaldırır. */
+export function removeTracks(existing: string[], incoming: unknown): string[] {
+  const base = normalizeTrackIds(existing);
+  const drop = new Set(normalizeTrackIds(incoming));
+  if (drop.size === 0) return base;
+  return base.filter((id) => !drop.has(id));
+}
+
+/**
+ * "En son eklenen" liste: en yakın güncellenen liste.
+ *
+ * Hızlı ekleme (kaydırma kısayolu) bu listeyi hedefler. Liste yoksa `null`.
+ */
+export function mostRecentPlaylist(playlists: Playlist[]): Playlist | null {
+  if (!Array.isArray(playlists) || playlists.length === 0) return null;
+  return playlists.reduce((best, current) => {
+    if (!best) return current;
+    if (current.updatedAt > best.updatedAt) return current;
+    if (current.updatedAt === best.updatedAt && current.createdAt > best.createdAt) {
+      return current;
+    }
+    return best;
+  }, playlists[0] as Playlist | null);
+}
+
+/** Parça kimliklerinin TAMAMI verilen listelerden herhangi birinde mi? */
+export function isTrackInAnyPlaylist(
+  playlists: Playlist[],
+  trackIds: string | string[]
+): boolean {
+  const ids = Array.isArray(trackIds) ? trackIds : [trackIds];
+  if (ids.length === 0) return false;
+  return playlists.some((playlist) =>
+    ids.every((trackId) => playlist.trackIds.includes(trackId))
+  );
+}
+
 /**
  * Bir parçayı listede başka bir konuma taşır.
  *

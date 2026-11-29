@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
-import { Alert, StyleSheet, Text, View, type AlertButton } from 'react-native';
+import { Alert, BackHandler, StyleSheet, Text, View, type AlertButton } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useActiveTrack } from 'react-native-track-player';
@@ -21,6 +21,7 @@ import {
 import { buildQueueTrack } from '../services/trackDisplay';
 import { startPlaybackFromLibrary } from '../services/queueController';
 import { formatToolDuration } from '../services/libraryTools';
+import { consumeBackTarget } from '../services/navHistory';
 
 interface PlaylistRow {
   trackId: string;
@@ -167,9 +168,27 @@ export default function PlaylistDetailScreen() {
   );
 
   const handleBack = useCallback(() => {
+    // Sekme yönlendiricisinde `router.back()` ilk sekmeye düşebildiği için
+    // gerçek rota geçmişi tercih edilir (bkz. navHistory).
+    const target = consumeBackTarget('/playlist');
+    if (target && target !== '/playlist') {
+      router.navigate(target);
+      return;
+    }
     if (router.canGoBack()) router.back();
-    else router.replace('/playlists');
+    else router.navigate('/playlists');
   }, [router]);
+
+  // Android donanım geri tuşu: liste detayından geldiği ekrana döner.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        handleBack();
+        return true;
+      });
+      return () => sub.remove();
+    }, [handleBack])
+  );
 
   const renderRow = useCallback(
     ({ item }: { item: PlaylistRow }) => {

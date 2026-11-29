@@ -34,6 +34,7 @@ import type { RemoteTrackSummary } from '../services/remote/remoteTypes';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { EditTrackModal, EditTrackTarget } from '../components/EditTrackModal';
 import { AddToPlaylistModal } from '../components/AddToPlaylistModal';
+import { mostRecentPlaylist } from '../services/playlists';
 import { AdBanner } from '../components/AdBanner';
 import { LyricsMatchesPanel } from '../components/LyricsMatchesPanel';
 import { getBatchMetadataAsync, getArtworkAsync } from '../../modules/audio-artwork/src';
@@ -127,6 +128,8 @@ export default function LibraryScreen() {
   const preferences = useStore((s) => s.preferences);
   const updatePreferences = useStore((s) => s.updatePreferences);
   const toggleDevMode = useStore((s) => s.toggleDevMode);
+  const playlists = useStore((s) => s.playlists);
+  const addTracksToPlaylist = useStore((s) => s.addTracksToPlaylist);
 
   const openFullscreenPlayer = usePlayerUIStore((s) => s.openFullscreenPlayer);
   const activeTrack = useActiveTrack();
@@ -733,44 +736,48 @@ export default function LibraryScreen() {
   }, []);
 
   // Donanım geri tuşu: Modal veya arama açıksa kapat; ana ekrandan çıkılırken kapatılınca çalma kapalıysa müziği durdur
-  useEffect(() => {
-    const onBackPress = () => {
-      if (selectedTrackForMenu) {
-        setSelectedTrackForMenu(null);
-        return true;
-      }
-      if (trackToEdit) {
-        setTrackToEdit(null);
-        return true;
-      }
-      if (isSortModalOpen) {
-        setIsSortModalOpen(false);
-        return true;
-      }
-      if (isSelectionMode) {
-        setIsSelectionMode(false);
-        setSelectedIds([]);
-        return true;
-      }
-      if (isSearchOpen) {
-        setIsSearchOpen(false);
-        setSearchQuery('');
-        return true;
-      }
+  // useFocusEffect: başka bir sekme/ekran açıkken bu işleyici devreye girmemeli,
+  // aksi halde oradan geri basınca müzik yanlışlıkla durduruluyordu.
+  useFocusEffect(
+    useCallback(() => {
+      const onBackPress = () => {
+        if (selectedTrackForMenu) {
+          setSelectedTrackForMenu(null);
+          return true;
+        }
+        if (trackToEdit) {
+          setTrackToEdit(null);
+          return true;
+        }
+        if (isSortModalOpen) {
+          setIsSortModalOpen(false);
+          return true;
+        }
+        if (isSelectionMode) {
+          setIsSelectionMode(false);
+          setSelectedIds([]);
+          return true;
+        }
+        if (isSearchOpen) {
+          setIsSearchOpen(false);
+          setSearchQuery('');
+          return true;
+        }
 
-      const keepPlaying = useStore.getState().preferences?.keepPlayingWhenAppKilled ?? true;
-      if (!keepPlaying) {
-        TrackPlayer.stop().catch(() => {});
-        TrackPlayer.reset().catch(() => {});
-      }
-      return false;
-    };
+        const keepPlaying = useStore.getState().preferences?.keepPlayingWhenAppKilled ?? true;
+        if (!keepPlaying) {
+          TrackPlayer.stop().catch(() => {});
+          TrackPlayer.reset().catch(() => {});
+        }
+        return false;
+      };
 
-    const backSub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
-    return () => {
-      backSub.remove();
-    };
-  }, [selectedTrackForMenu, trackToEdit, isSortModalOpen, isSearchOpen, isSelectionMode]);
+      const backSub = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+      return () => {
+        backSub.remove();
+      };
+    }, [selectedTrackForMenu, trackToEdit, isSortModalOpen, isSearchOpen, isSelectionMode])
+  );
 
   // Compute info once per track to avoid O(N log N) regex operations during sorting
   const libraryWithInfo = useMemo(() => {
@@ -1107,6 +1114,35 @@ export default function LibraryScreen() {
     }
   };
 
+  /**
+   * Kütüphane satırını sağdan sola kaydırmanın iki aşaması.
+   *
+   * 1. Aşama: parça en son kullanılan çalma listesinde değilse doğrudan oraya
+   *    eklenir (seçici açılmadan hızlı ekleme).
+   * 2. Aşama: parça zaten o listedeyse aynı kaydırma çalma listesi seçicisini
+   *    açar; böylece başka bir listeye eklemek veya listeden çıkarmak mümkün.
+   */
+  const handleSwipeAddToPlaylist = (asset: MediaLibrary.Asset) => {
+    try {
+      const target = mostRecentPlaylist(useStore.getState().playlists);
+      // Liste yoksa veya parça zaten hedef listedeyse seçiciyi aç.
+      if (!target || target.trackIds.includes(asset.id)) {
+        setPlaylistTarget(asset);
+        return;
+      }
+      const added = addTracksToPlaylist(target.id, [asset.id]);
+      if (added === 0) {
+        setPlaylistTarget(asset);
+        return;
+      }
+      const title =
+        getTrackDisplayInfo(asset).title || metadataMap[asset.id]?.title || asset.filename;
+      showToast(`"${title}" → ${target.name}`);
+    } catch (e) {
+      console.warn('Failed to add track to playlist by swipe', e);
+    }
+  };
+
   const handlePlayNext = (asset: MediaLibrary.Asset) => {
     try {
       const meta = metadataMap[asset.id];
@@ -1205,20 +1241,47 @@ export default function LibraryScreen() {
       </View>
     );
 
+    const recentPlaylist = mostRecentPlaylist(playlists);
+    const inRecentPlaylist = !!recentPlaylist && recentPlaylist.trackIds.includes(asset.id);
+
+    const renderRightActions = () => (
+      <View style={[styles.swipeRightActionBox, { backgroundColor: theme.primary }]}>
+        <Ionicons
+          name={inRecentPlaylist ? 'albums-outline' : 'add-circle-outline'}
+          size={20}
+          color="#ffffff"
+          style={{ marginRight: 6 }}
+        />
+        <View style={styles.swipeRightActionTextWrap}>
+          <Text style={styles.swipeRightActionText}>
+            {inRecentPlaylist ? t('playlists.add_to_playlist') : t('playlists.quick_add')}
+          </Text>
+          <Text style={styles.swipeRightActionSub} numberOfLines={1}>
+            {recentPlaylist ? recentPlaylist.name : t('playlists.empty_title')}
+          </Text>
+        </View>
+      </View>
+    );
+
     return (
       <View key={`track-row-${asset.id}`}>
         <Swipeable
           enabled={!isSelectionMode}
           renderLeftActions={renderLeftActions}
+          renderRightActions={renderRightActions}
           friction={1}
           leftThreshold={130}
+          rightThreshold={130}
           overshootLeft={false}
+          overshootRight={false}
           activeOffsetX={[-20, 20]}
           failOffsetY={[-15, 15]}
           onSwipeableOpen={(direction, swipeable) => {
             swipeable?.close?.();
             if (direction === 'left') {
               handleAddToQueue(asset);
+            } else if (direction === 'right') {
+              handleSwipeAddToPlaylist(asset);
             }
           }}>
           <View
@@ -2244,6 +2307,29 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 13,
     fontWeight: '700',
+  },
+  swipeRightActionBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    marginBottom: 8,
+    marginLeft: 6,
+  },
+  swipeRightActionTextWrap: {
+    maxWidth: 160,
+  },
+  swipeRightActionText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  swipeRightActionSub: {
+    color: 'rgba(255, 255, 255, 0.82)',
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: 1,
   },
   centerBox: {
     alignItems: 'center',

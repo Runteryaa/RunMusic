@@ -3273,6 +3273,11 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
   const isTrackLiked = Boolean(
     singlePlaylist && playlistTrackId && singlePlaylist.trackIds.includes(playlistTrackId)
   );
+  /** Düğme rengi: parça herhangi bir listedeyse tema rengi, değilse nötr gri. */
+  const isTrackInPlaylist = useMemo(() => {
+    if (!playlistTrackId) return false;
+    return playlists.some((playlist) => playlist.trackIds.includes(playlistTrackId));
+  }, [playlists, playlistTrackId]);
 
   /**
    * Mini kapağın köşesindeki hızlı ekleme düğmesi.
@@ -4950,6 +4955,41 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                     iconSize={84}
                   />
                 </TouchableOpacity>
+
+                {/*
+                  Hızlı çalma listesi düğmesi: kapağın köşesine taşmadan,
+                  içeride güvenli bir boşlukla durur. Panel (sözler/kuyruk)
+                  açıldığında kapak küçüldüğü için bu düğme de kaybolur.
+                  Tek liste varsa kalp (doğrudan "Beğenilenler"), birden fazla
+                  liste varsa "+" (seçim modali) gösterilir.
+                */}
+                {!player.isRemote && (
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={handleQuickAddToPlaylist}
+                    onLongPress={() => setIsAddToPlaylistOpen(true)}
+                    delayLongPress={300}
+                    disabled={!playlistTrackId}
+                    hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
+                    accessibilityLabel={t('playlists.quick_add')}
+                    style={[
+                      styles.artworkQuickAdd,
+                      {
+                        backgroundColor: isTrackInPlaylist
+                          ? theme.primary
+                          : 'rgba(82, 82, 91, 0.92)',
+                        borderColor: isTrackInPlaylist
+                          ? theme.primary
+                          : 'rgba(255, 255, 255, 0.38)',
+                      },
+                    ]}>
+                    <Ionicons
+                      name={singlePlaylist ? (isTrackLiked ? 'heart' : 'heart-outline') : 'add'}
+                      size={singlePlaylist ? 20 : 22}
+                      color={isTrackInPlaylist ? '#000000' : '#ffffff'}
+                    />
+                  </TouchableOpacity>
+                )}
               </View>
             </Animated.View>
 
@@ -5862,32 +5902,6 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                     iconSize={26}
                   />
                 </TouchableOpacity>
-
-                {/*
-                  Mini kapağın köşesindeki hızlı çalma listesi düğmesi.
-                  Tek liste varsa kalp (doğrudan "Beğenilenler"), birden fazla
-                  liste varsa "+" (seçim modali) gösterilir.
-                */}
-                {!player.isRemote && (
-                  <TouchableOpacity
-                    activeOpacity={0.75}
-                    onPress={handleQuickAddToPlaylist}
-                    onLongPress={() => setIsAddToPlaylistOpen(true)}
-                    delayLongPress={300}
-                    disabled={!playlistTrackId}
-                    hitSlop={{ top: 6, left: 6, right: 10, bottom: 10 }}
-                    accessibilityLabel={t('playlists.quick_add')}
-                    style={[
-                      styles.miniCoverQuickAdd,
-                      isTrackLiked && styles.miniCoverQuickAddLiked,
-                    ]}>
-                    <Ionicons
-                      name={singlePlaylist ? (isTrackLiked ? 'heart' : 'heart-outline') : 'add'}
-                      size={singlePlaylist ? 15 : 17}
-                      color="#ffffff"
-                    />
-                  </TouchableOpacity>
-                )}
               </Animated.View>
             </View>
           </Animated.View>
@@ -7114,27 +7128,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
   },
-  miniCoverQuickAdd: {
+  artworkQuickAdd: {
     position: 'absolute',
-    right: -7,
-    bottom: -7,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    right: 12,
+    bottom: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(18, 18, 21, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
     elevation: 10,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.5,
-    shadowRadius: 4,
-  },
-  miniCoverQuickAddLiked: {
-    backgroundColor: '#ef4444',
-    borderColor: 'rgba(239, 68, 68, 0.9)',
+    shadowRadius: 6,
   },
   scrubberBox: {
     marginBottom: 6,

@@ -48,6 +48,7 @@ import {
   normalizePlaylistName,
   normalizePlaylists,
   removeTrack,
+  removeTracks,
   type Playlist,
 } from '../services/playlists';
 
@@ -326,6 +327,8 @@ interface AppState {
   /** Listeye parçaları ekler; gerçekten eklenen (tekrarsız) sayıyı döner. */
   addTracksToPlaylist: (id: string, trackIds: string[]) => number;
   removeTrackFromPlaylist: (id: string, trackId: string) => void;
+  /** Listeden birden fazla parçayı kaldırır; gerçekten çıkarılan sayıyı döner. */
+  removeTracksFromPlaylist: (id: string, trackIds: string[]) => number;
   /**
    * Parçayı listede varsa çıkarır, yoksa sona ekler. Parça artık listede ise
    * `true` döner (kalp düğmesinin dolu/boş durumu için).
@@ -793,6 +796,20 @@ export const useStore = create<AppState>()(
             : state;
         });
         return contained;
+      },
+      removeTracksFromPlaylist: (id, trackIds) => {
+        let removed = 0;
+        set((state) => {
+          const playlists = state.playlists.map((playlist) => {
+            if (playlist.id !== id) return playlist;
+            const nextIds = removeTracks(playlist.trackIds, trackIds);
+            removed = playlist.trackIds.length - nextIds.length;
+            if (removed === 0) return playlist;
+            return { ...playlist, trackIds: nextIds, updatedAt: Date.now() };
+          });
+          return removed > 0 ? { playlists } : state;
+        });
+        return removed;
       },
       movePlaylistTrack: (id, from, to) =>
         set((state) => {

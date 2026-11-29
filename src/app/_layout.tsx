@@ -42,6 +42,7 @@ import { useExtensionStore } from '../store/useExtensionStore';
 import { AppAlertModal } from '../components/AppAlertModal';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { installGlobalAlert } from '../services/customAlert';
+import { recordNavigation } from '../services/navHistory';
 
 let MusicWidgetModule: any = null;
 try {
@@ -271,6 +272,8 @@ function MainAppLayout({ onFirstLayout }: { onFirstLayout: () => void }) {
   // Breadcrumb'lar yalnızca tanılama içindir; akışı hiç etkilemez.
   useEffect(() => {
     if (pathname) logBreadcrumb(`screen:${pathname}`);
+    // Donanım geri tuşu için rota geçmişi (bkz. navHistory / useBackToLibrary).
+    recordNavigation(pathname);
   }, [pathname]);
 
   const breadcrumbTrack = useActiveTrack();
