@@ -73,11 +73,12 @@ One version for the whole ecosystem. **You do not bump version files on every re
 
 These decisions are final. Do not suggest, plan, or implement them, and do not bring them up as "next features" in recommendations.
 
-- **No playlists.** No user-created playlists, playlist folders, playlist covers, playlist reordering, or "add to playlist" flows. The app is built around the device file library plus the transient up-next queue, and that model stays.
 - **No album browsing.** No Albums tab, album grid, album cards, or album detail screen. The app currently has no such screen and will not get one. `album` remains a plain metadata field only: the editable field in `EditTrackModal`, the small album label under a track row on the artist page, `ReplayGainMode = 'album'`, and the scrobbler/stats payload. Those existing uses must not be removed.
 - **No backup/restore.** No export/import of the store, statistics, metadata, or settings. Keep the persist versioning discipline (`PERSIST_VERSION` + `migrate`); do not add a separate backup layer.
 
-When proposing improvements, draw from areas the app actually covers: player experience, lyrics (sync, editing, search, sharing), statistics and wrapped, library filtering/search/sort, artist profiles, audio effects, remote connection (Connecto), extensions, theming, and performance.
+Playlists are IN scope: a Playlists tab, user-created playlists, adding/removing/reordering songs, and "Add to playlist" flows from the library and player. Playlist covers are derived from the first songs' artwork — there is no separate cover upload or playlist folder feature.
+
+When proposing improvements, draw from areas the app actually covers: player experience, lyrics (sync, editing, search, sharing), statistics and wrapped, playlists, library filtering/search/sort, artist profiles, audio effects, remote connection (Connecto), extensions, theming, and performance.
 
 ## Rules
 

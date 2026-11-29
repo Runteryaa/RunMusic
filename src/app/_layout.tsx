@@ -347,6 +347,14 @@ function MainAppLayout({ onFirstLayout }: { onFirstLayout: () => void }) {
             }}
           />
           <Tabs.Screen
+            name="playlists"
+            options={{
+              title: t('tabs.playlists'),
+              headerShown: false,
+              tabBarIcon: ({ color }) => <Ionicons name="list" size={24} color={color} />,
+            }}
+          />
+          <Tabs.Screen
             name="extensions"
             options={{
               // Eklentiler varsayılan olarak kapalı: sekme yalnızca Ayarlar'dan
@@ -362,6 +370,14 @@ function MainAppLayout({ onFirstLayout }: { onFirstLayout: () => void }) {
             options={{
               title: t('tabs.settings'),
               tabBarIcon: ({ color }) => <Ionicons name="settings-outline" size={24} color={color} />,
+            }}
+          />
+          <Tabs.Screen
+            name="playlist"
+            options={{
+              // Liste detayı playlists sekmesinden açılır; kendi sekmesi yoktur.
+              href: null,
+              headerShown: false,
             }}
           />
           <Tabs.Screen

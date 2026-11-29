@@ -11,6 +11,7 @@ import {
   Modal,
   Pressable,
   BackHandler,
+  ScrollView,
 } from 'react-native';
 import { TouchableOpacity } from '../components/ui/TouchableOpacity';
 import { FlashList } from '@shopify/flash-list';
@@ -32,11 +33,14 @@ import { remoteSyncManager } from '../services/remote/remoteSyncManager';
 import type { RemoteTrackSummary } from '../services/remote/remoteTypes';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { EditTrackModal, EditTrackTarget } from '../components/EditTrackModal';
+import { AddToPlaylistModal } from '../components/AddToPlaylistModal';
 import { AdBanner } from '../components/AdBanner';
 import { LyricsMatchesPanel } from '../components/LyricsMatchesPanel';
 import { getBatchMetadataAsync, getArtworkAsync } from '../../modules/audio-artwork/src';
-import { getSearchKeywords } from '../services/lyricsService';
-import { cleanArtistName, cleanTrackTitle, isPlaceholderArtist } from '../services/displayNames';
+import {
+  buildQueueTrack as buildPlayableQueueTrack,
+  getTrackDisplayInfo as resolveTrackDisplayInfo,
+} from '../services/trackDisplay';
 import {
   addToQueue,
   beginPlayRequest,
@@ -164,6 +168,10 @@ export default function LibraryScreen() {
   // Track action menu state
   const [selectedTrackForMenu, setSelectedTrackForMenu] = useState<MediaLibrary.Asset | null>(null);
   const [trackToEdit, setTrackToEdit] = useState<EditTrackTarget | null>(null);
+  /** "Çalma listesine ekle" sayfası için seçilen parça. */
+  const [playlistTarget, setPlaylistTarget] = useState<MediaLibrary.Asset | null>(null);
+  /** Çoklu seçimden "çalma listesine ekle" için toplanan parça kimlikleri. */
+  const [bulkPlaylistIds, setBulkPlaylistIds] = useState<string[] | null>(null);
 
   // Çoklu seçim: uzun basışla açılır, satıra dokunmak seçimi değiştirir.
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -182,44 +190,15 @@ export default function LibraryScreen() {
   };
 
   const getTrackDisplayInfo = useCallback(
-    (asset: MediaLibrary.Asset) => {
-      const meta = metadataMap[asset.id] || metadataMap[asset.uri];
-      const metaTitle = meta?.title?.trim() || '';
-      const rawMetaArtist = meta?.artist?.trim() || '';
-      const metaArtist = isPlaceholderArtist(rawMetaArtist) ? '' : cleanArtistName(rawMetaArtist);
-
-      // Başlık ve sanatçı etiketten geliyorsa dosya adını ayrıştırmaya gerek
-      // yok. Bu, büyük kütüphanelerde açılıştaki en pahalı adımı atlar.
-      if (metaTitle && metaArtist) {
-        return { title: cleanTrackTitle(metaTitle, metaArtist), artist: metaArtist };
-      }
-
-      const keywords = getSearchKeywords(asset.filename);
-      const keywordArtist = isPlaceholderArtist(keywords.expectedArtist)
-        ? ''
-        : cleanArtistName(keywords.expectedArtist);
-      const artist = metaArtist || keywordArtist;
-      const rawTitle = metaTitle || keywords.expectedTrack || asset.filename;
-      const title = cleanTrackTitle(rawTitle, artist);
-      return { title, artist };
-    },
+    (asset: MediaLibrary.Asset) => resolveTrackDisplayInfo(asset, metadataMap),
     [metadataMap]
   );
 
   /** Bir medya öğesini kuyruk parçasına dönüştürür (kuyruk işlemleri için ortak). */
   const buildQueueTrack = useCallback(
-    (asset: MediaLibrary.Asset): QueueTrack => {
-      const info = getTrackDisplayInfo(asset);
-      return {
-        id: asset.id,
-        url: asset.uri,
-        title: info.title,
-        artist: info.artist,
-        artwork: metadataMap[asset.id]?.artwork || artworkMap[asset.id] || undefined,
-        duration: asset.duration,
-      };
-    },
-    [getTrackDisplayInfo, metadataMap, artworkMap]
+    (asset: MediaLibrary.Asset): QueueTrack =>
+      buildPlayableQueueTrack(asset, metadataMap, artworkMap),
+    [metadataMap, artworkMap]
   );
 
   const handleHideTrack = async (asset: MediaLibrary.Asset) => {
@@ -1533,7 +1512,11 @@ export default function LibraryScreen() {
 
       {/* Seçim modu eylemleri */}
       {isSelectionMode ? (
-        <View style={styles.selectionActions}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.selectionActions}
+          style={styles.selectionActionsScroll}>
           <TouchableOpacity
             style={[styles.selectionAction, { borderColor: theme.border }]}
             activeOpacity={0.75}
@@ -1554,6 +1537,17 @@ export default function LibraryScreen() {
             style={[styles.selectionAction, { borderColor: theme.border }]}
             activeOpacity={0.75}
             disabled={selectedIds.length === 0}
+            onPress={() => {
+              // Seçilen tüm parçalar tek seferde eklenir.
+              setBulkPlaylistIds(selectedIds);
+            }}>
+            <Ionicons name="add-circle-outline" size={20} color={theme.textAccent} />
+            <Text style={styles.selectionActionLabel}>{t('playlists.add_short')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.selectionAction, { borderColor: theme.border }]}
+            activeOpacity={0.75}
+            disabled={selectedIds.length === 0}
             onPress={handleBulkHide}>
             <Ionicons name="eye-off-outline" size={20} color={theme.textAccent} />
             <Text style={styles.selectionActionLabel}>{t('library.hide_track')}</Text>
@@ -1568,7 +1562,7 @@ export default function LibraryScreen() {
               {t('library.delete_track')}
             </Text>
           </TouchableOpacity>
-        </View>
+        </ScrollView>
       ) : null}
 
       {/* Track List */}
@@ -1848,6 +1842,16 @@ export default function LibraryScreen() {
                 <TouchableOpacity
                   style={styles.actionMenuItem}
                   onPress={() => {
+                    setPlaylistTarget(selectedTrackForMenu);
+                    setSelectedTrackForMenu(null);
+                  }}>
+                  <Ionicons name="add-circle-outline" size={18} color={theme.primary} style={{ marginRight: 12 }} />
+                  <Text style={styles.actionMenuText}>{t('playlists.add_to_playlist')}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.actionMenuItem}
+                  onPress={() => {
                     const info = getTrackDisplayInfo(selectedTrackForMenu);
                     setTrackToEdit({
                       id: selectedTrackForMenu.id,
@@ -1901,6 +1905,30 @@ export default function LibraryScreen() {
         visible={trackToEdit != null}
         track={trackToEdit}
         onClose={() => setTrackToEdit(null)}
+      />
+
+      {/* Kütüphaneden seçilen parçayı çalma listesine ekleme */}
+      <AddToPlaylistModal
+        visible={playlistTarget != null}
+        trackIds={playlistTarget ? [playlistTarget.id] : []}
+        trackTitle={
+          playlistTarget
+            ? getTrackDisplayInfo(playlistTarget).title || undefined
+            : undefined
+        }
+        onClose={() => setPlaylistTarget(null)}
+      />
+
+      {/* Çoklu seçimden çalma listesine ekleme */}
+      <AddToPlaylistModal
+        visible={bulkPlaylistIds != null}
+        trackIds={bulkPlaylistIds ?? []}
+        trackTitle={
+          bulkPlaylistIds
+            ? t('library.selected_count', { count: bulkPlaylistIds.length })
+            : undefined
+        }
+        onClose={() => setBulkPlaylistIds(null)}
       />
     </View>
   );
@@ -1974,11 +2002,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 10,
   },
+  selectionActionsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   selectionAction: {
-    flex: 1,
+    minWidth: 84,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+    paddingHorizontal: 12,
     paddingVertical: 9,
     borderRadius: 12,
     borderWidth: 1,

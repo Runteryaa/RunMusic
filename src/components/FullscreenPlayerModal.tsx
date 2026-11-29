@@ -46,6 +46,7 @@ import type { DiscoveredPeer } from '../services/remote/IRemoteTransport';
 import { RUNMUSIC_TCP_PORT, type DiscoveredHost, type RemoteTrackSummary } from '../services/remote/remoteTypes';
 import { TrackArtwork } from './TrackArtwork';
 import { EditTrackModal } from './EditTrackModal';
+import { AddToPlaylistModal } from './AddToPlaylistModal';
 import { MarqueeText } from './ui/MarqueeText';
 import { GlassBackdrop, RadialBlurFocus } from './ui/GlassBackdrop';
 import { withAlpha } from './ui/GradientSurface';
@@ -2360,6 +2361,7 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
 
   const [isOptionsModalOpen, setIsOptionsModalOpen] = useState(false);
   const [isEditTrackModalOpen, setIsEditTrackModalOpen] = useState(false);
+  const [isAddToPlaylistOpen, setIsAddToPlaylistOpen] = useState(false);
   const [customTimerMinutes, setCustomTimerMinutes] = useState('');
   const [sleepTimerRemaining, setSleepTimerRemaining] = useState<string>('');
 
@@ -6356,6 +6358,15 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                   </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.optionsModalRow}
+                    onPress={() => {
+                      setIsOptionsModalOpen(false);
+                      setIsAddToPlaylistOpen(true);
+                    }}>
+                    <Ionicons name="add-circle-outline" size={24} color="#ffffff" style={{ marginRight: 16 }} />
+                    <Text style={styles.optionsModalText}>{t('playlists.add_to_playlist')}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.optionsModalRow}
                     onPress={handleHideTrack}>
                     <Ionicons name="eye-off-outline" size={24} color="#ffffff" style={{ marginRight: 16 }} />
                     <Text style={styles.optionsModalText}>{t('player.options_hide_track')}</Text>
@@ -6389,6 +6400,20 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
               : null
           }
           onClose={() => setIsEditTrackModalOpen(false)}
+        />
+
+        {/* Çalan parçayı çalma listesine ekleme */}
+        <AddToPlaylistModal
+          visible={isAddToPlaylistOpen && !player.isRemote}
+          trackIds={
+            currentAsset?.id
+              ? [currentAsset.id]
+              : resolvedTrackId
+              ? [resolvedTrackId]
+              : []
+          }
+          trackTitle={displayTitle || undefined}
+          onClose={() => setIsAddToPlaylistOpen(false)}
         />
 
         {/* Seçilen sözlerin paylaşım kartı önizlemesi */}

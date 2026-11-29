@@ -37,6 +37,17 @@ import {
   saveLyricsEntry,
   scheduleLyricsOffsetsSave,
 } from '../services/lyricsStore';
+import {
+  MAX_PLAYLISTS,
+  addTracks,
+  createPlaylistRecord,
+  makePlaylistId,
+  moveTrack,
+  normalizePlaylistName,
+  normalizePlaylists,
+  removeTrack,
+  type Playlist,
+} from '../services/playlists';
 
 export interface FilterSettings {
   minLengthSec: number | null;
@@ -298,6 +309,22 @@ interface AppState {
   /** Kuyruk içeriği her değiştiğinde artırılır; UI ekranlarının anında senkronize olmasını sağlar. */
   queueRevision: number;
   bumpQueueRevision: () => void;
+
+  /**
+   * Kullanıcı çalma listeleri. Yalnızca parça KİMLİKLERİ saklanır; başlık,
+   * sanatçı ve kapak her açılışta kütüphaneden çözülür (kalıcı kayıt küçük
+   * kalsın ve etiket düzenlemeleri otomatik yansısın diye).
+   */
+  playlists: Playlist[];
+  /** Yeni liste oluşturur; ad geçersizse veya listeye sığmıyorsa null döner. */
+  createPlaylist: (name: string) => string | null;
+  renamePlaylist: (id: string, name: string) => boolean;
+  deletePlaylist: (id: string) => void;
+  /** Listeye parçaları ekler; gerçekten eklenen (tekrarsız) sayıyı döner. */
+  addTracksToPlaylist: (id: string, trackIds: string[]) => number;
+  removeTrackFromPlaylist: (id: string, trackId: string) => void;
+  /** Listede bir parçayı başka bir konuma taşır. */
+  movePlaylistTrack: (id: string, from: number, to: number) => void;
 }
 
 /**
@@ -313,8 +340,10 @@ interface AppState {
  * durduğu için söz verisi tüm tercihleri de kilitleyebiliyordu. Migrasyon eski
  * kaydı bellekte korur; açılışta bir kez SQLite'a aktarılır ve ancak yazma
  * başarılı olduktan sonra AsyncStorage kaydından düşer.
+ * v24: kullanıcı çalma listeleri (`playlists`). Eski kayıtlarda alan yok;
+ * migrasyon boş listeyle başlar, bozuk kayıtları normalize eder.
  */
-const PERSIST_VERSION = 23;
+const PERSIST_VERSION = 24;
 
 export const useStore = create<AppState>()(
   persist(
@@ -668,6 +697,76 @@ export const useStore = create<AppState>()(
 
       queueRevision: 0,
       bumpQueueRevision: () => set((state) => ({ queueRevision: state.queueRevision + 1 })),
+
+      playlists: [],
+      createPlaylist: (name) => {
+        const state = get();
+        if (state.playlists.length >= MAX_PLAYLISTS) return null;
+        const id = makePlaylistId(state.playlists.map((playlist) => playlist.id));
+        const record = createPlaylistRecord({ name, id });
+        if (!record) return null;
+        set({ playlists: [...state.playlists, record] });
+        return id;
+      },
+      renamePlaylist: (id, name) => {
+        const normalized = normalizePlaylistName(name);
+        if (!normalized) return false;
+        let changed = false;
+        set((state) => {
+          const playlists = state.playlists.map((playlist) => {
+            if (playlist.id !== id || playlist.name === normalized) return playlist;
+            changed = true;
+            return { ...playlist, name: normalized, updatedAt: Date.now() };
+          });
+          return changed ? { playlists } : state;
+        });
+        return changed;
+      },
+      deletePlaylist: (id) =>
+        set((state) => {
+          const playlists = state.playlists.filter((playlist) => playlist.id !== id);
+          return playlists.length === state.playlists.length ? state : { playlists };
+        }),
+      addTracksToPlaylist: (id, trackIds) => {
+        let added = 0;
+        set((state) => {
+          const playlists = state.playlists.map((playlist) => {
+            if (playlist.id !== id) return playlist;
+            const nextIds = addTracks(playlist.trackIds, trackIds);
+            added = nextIds.length - playlist.trackIds.length;
+            if (added === 0) return playlist;
+            return { ...playlist, trackIds: nextIds, updatedAt: Date.now() };
+          });
+          return added > 0 ? { playlists } : state;
+        });
+        return added;
+      },
+      removeTrackFromPlaylist: (id, trackId) =>
+        set((state) => {
+          const playlists = state.playlists.map((playlist) => {
+            if (playlist.id !== id) return playlist;
+            const nextIds = removeTrack(playlist.trackIds, trackId);
+            if (nextIds.length === playlist.trackIds.length) return playlist;
+            return { ...playlist, trackIds: nextIds, updatedAt: Date.now() };
+          });
+          return playlists.some((playlist, index) => playlist !== state.playlists[index])
+            ? { playlists }
+            : state;
+        }),
+      movePlaylistTrack: (id, from, to) =>
+        set((state) => {
+          const playlists = state.playlists.map((playlist) => {
+            if (playlist.id !== id) return playlist;
+            const nextIds = moveTrack(playlist.trackIds, from, to);
+            if (nextIds.every((trackId, index) => trackId === playlist.trackIds[index])) {
+              return playlist;
+            }
+            return { ...playlist, trackIds: nextIds, updatedAt: Date.now() };
+          });
+          return playlists.some((playlist, index) => playlist !== state.playlists[index])
+            ? { playlists }
+            : state;
+        }),
     }),
     {
       name: STORE_STORAGE_KEY,
@@ -786,6 +885,8 @@ export const useStore = create<AppState>()(
           isSmartShuffle: Boolean(incoming.isSmartShuffle),
           lyricsCache: normalizeLyricsCache(incoming.lyricsCache),
           lyricsOffsets: normalizeLyricsOffsets(incoming.lyricsOffsets),
+          // v24: çalma listeleri. Eski kayıtlarda yok; bozuk girdiler ayıklanır.
+          playlists: normalizePlaylists(incoming.playlists),
         };
 
         console.log(
@@ -814,6 +915,9 @@ export const useStore = create<AppState>()(
         // Kuyruk modeli: bağlam sırası + manuel "Sırada" listesi (yalnızca kimlikler).
         contextIds: state.contextIds,
         upNextIds: state.upNextIds,
+        // Çalma listeleri yalnızca parça kimlikleri taşır; kapak/başlık gibi
+        // türetilebilir alanlar kalıcı kayda yazılmaz.
+        playlists: state.playlists,
       }),
       onRehydrateStorage: () => (state) => {
         if (state) {
