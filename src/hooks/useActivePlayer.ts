@@ -8,6 +8,7 @@ import { remoteSyncManager } from '../services/remote/remoteSyncManager';
 import {
   skipToPreviousTrack,
   cyclePlaybackMode as cycleLocalPlaybackMode,
+  applyPlaybackMode as applyLocalPlaybackMode,
   setShuffle as setLocalShuffle,
   handlePlaybackError,
   getPlaybackMode,
@@ -15,6 +16,7 @@ import {
   resolveTrackId,
   type PlaybackMode,
 } from '../services/queueController';
+import { PLAYBACK_MODE_ORDER } from '../services/queueMath';
 import { findLyricsInCache } from '../services/persistSanitize';
 import { parseAnySyncedLyrics, getLyricsCacheKeys, type LyricLine } from '../services/lyricsService';
 import type { RemoteTrackSummary, RemoteLyricsSummary } from '../services/remote/remoteTypes';
@@ -39,11 +41,17 @@ export interface ActivePlayerState {
   pause: () => Promise<void>;
   togglePlayPause: () => Promise<void>;
   skipToNext: () => Promise<void>;
-  skipToPrevious: () => Promise<void>;
+  /**
+   * `restartCurrent: false` önceki parçaya doğrudan geçer; varsayılan
+   * davranış (3 sn sonra başa sarma) korunur.
+   */
+  skipToPrevious: (options?: { restartCurrent?: boolean }) => Promise<void>;
   seekTo: (position: number) => Promise<void>;
   setRepeatMode: (mode: RepeatMode) => Promise<void>;
   setShuffle: (enabled: boolean, smart?: boolean) => Promise<void>;
   cyclePlaybackMode: () => Promise<void>;
+  /** Belirli bir oynatma moduna doğrudan geçer (döngü açılır menüsü). */
+  setPlaybackMode: (mode: PlaybackMode) => Promise<void>;
   disconnect: () => void;
 }
 
@@ -178,6 +186,28 @@ export function useActivePlayer(): ActivePlayerState {
     remoteSyncManager.sendClientCommand({ type: 'COMMAND_CYCLE_PLAYBACK_MODE' });
   }, []);
 
+  /**
+   * Uzak cihazda belirli bir moda geçiş.
+   *
+   * Uzak protokolde "şu moda geç" komutu yok; yalnızca döngü komutu var.
+   * Bu yüzden hedefe ulaşmak için gereken sayıda döngü komutu gönderilir
+   * (en fazla 3). Host bunları sırayla işler.
+   */
+  const remoteSetPlaybackMode = useCallback(
+    async (mode: PlaybackMode) => {
+      const current = remoteState.playbackMode ?? 'repeat-all';
+      const from = PLAYBACK_MODE_ORDER.indexOf(current);
+      const to = PLAYBACK_MODE_ORDER.indexOf(mode);
+      const delta =
+        (Math.max(0, to) - Math.max(0, from) + PLAYBACK_MODE_ORDER.length) %
+        PLAYBACK_MODE_ORDER.length;
+      for (let i = 0; i < delta; i++) {
+        remoteSyncManager.sendClientCommand({ type: 'COMMAND_CYCLE_PLAYBACK_MODE' });
+      }
+    },
+    [remoteState.playbackMode]
+  );
+
   const remoteDisconnect = useCallback(() => {
     remoteSyncManager.disconnectClient();
   }, []);
@@ -278,12 +308,17 @@ export function useActivePlayer(): ActivePlayerState {
     }
   }, [localActiveTrack, localRepeatMode]);
 
-  const localSkipPrevious = useCallback(async () => {
+  const localSkipPrevious = useCallback(async (options?: { restartCurrent?: boolean }) => {
     try {
-      const { position } = await TrackPlayer.getProgress().catch(() => ({ position: 0 }));
-      if (position > 3) {
-        await TrackPlayer.seekTo(0);
-        return;
+      // `restartCurrent: false` (mini oynatıcıda geri kaydırma) konumdan
+      // bağımsız olarak önceki parçaya geçmeli; buradaki "3 saniyeden sonra
+      // başa sar" kısayolu yalnızca normal "geri" düğmesi için geçerlidir.
+      if (options?.restartCurrent !== false) {
+        const { position } = await TrackPlayer.getProgress().catch(() => ({ position: 0 }));
+        if (position > 3) {
+          await TrackPlayer.seekTo(0);
+          return;
+        }
       }
 
       const playedHistory = useStore.getState().playedHistory;
@@ -331,7 +366,7 @@ export function useActivePlayer(): ActivePlayerState {
           useThemeStore.getState().updateThemeFromArtwork(art);
         }
       }
-      await skipToPreviousTrack();
+      await skipToPreviousTrack(options);
     } catch (err) {
       console.warn('[useActivePlayer] localSkipPrevious error:', err);
       await handlePlaybackError(err);
@@ -353,6 +388,10 @@ export function useActivePlayer(): ActivePlayerState {
 
   const localCyclePlaybackMode = useCallback(async () => {
     await cycleLocalPlaybackMode();
+  }, []);
+
+  const localSetPlaybackMode = useCallback(async (mode: PlaybackMode) => {
+    await applyLocalPlaybackMode(mode);
   }, []);
 
   if (isRemote) {
@@ -382,6 +421,7 @@ export function useActivePlayer(): ActivePlayerState {
       setRepeatMode: remoteSetRepeatMode,
       setShuffle: remoteSetShuffle,
       cyclePlaybackMode: remoteCyclePlaybackMode,
+      setPlaybackMode: remoteSetPlaybackMode,
       disconnect: remoteDisconnect,
     };
   }
@@ -473,6 +513,7 @@ export function useActivePlayer(): ActivePlayerState {
     setRepeatMode: localSetRepeatMode,
     setShuffle: localSetShuffle,
     cyclePlaybackMode: localCyclePlaybackMode,
+    setPlaybackMode: localSetPlaybackMode,
     disconnect: () => {},
   };
 }

@@ -15,11 +15,13 @@ import type {
   LyricsResult,
   LyricsSource,
 } from './lyricsTypes';
+import { linesHaveWordTiming } from './lyricsWordTiming';
 
 export type { LyricLine, LyricWord, LyricsCandidate, LyricsResult, LyricsSource };
 export type { LyricDisplayRow };
 export { parseTtml, buildLyricRows, splitBackgroundVocals, isGeniusSectionHeader, getGeniusSectionLabel } from './lyricsTtml';
 export { searchLrcRed, fetchLrcRedTtml, fetchLrcRedInfo, scoreLrcRedHit } from './lrcRed';
+export { linesHaveWordTiming, lineHasWordTiming } from './lyricsWordTiming';
 
 /**
  * Parse an LRC string into an array of { time: number, text: string, words?: LyricWord[] } objects.
@@ -211,7 +213,7 @@ export function parseAnySyncedLyrics(
   let fromYaml: LyricLine[] = [];
   if (lyricsfile && lyricsfile.trim()) {
     fromYaml = parseLyricsFile(lyricsfile);
-    const yamlHasWords = fromYaml.some((l) => l.words && l.words.length > 0);
+    const yamlHasWords = linesHaveWordTiming(fromYaml);
     if (yamlHasWords) {
       return fromYaml;
     }
@@ -220,7 +222,7 @@ export function parseAnySyncedLyrics(
   let fromLrc: LyricLine[] = [];
   if (syncedLyrics && syncedLyrics.trim()) {
     fromLrc = parseLRC(syncedLyrics);
-    const lrcHasWords = fromLrc.some((l) => l.words && l.words.length > 0);
+    const lrcHasWords = linesHaveWordTiming(fromLrc);
     if (lrcHasWords) {
       return fromLrc;
     }
@@ -229,6 +231,20 @@ export function parseAnySyncedLyrics(
   if (fromYaml.length > 0) return fromYaml;
   if (fromLrc.length > 0) return fromLrc;
   return [];
+}
+
+/**
+ * Ham sağlayıcı kaydı gerçekten kelime senkronu taşıyor mu?
+ *
+ * `lyricsfile.includes('words:')` yalnızca "YAML'de words dizisi var" demek;
+ * bazı belgelerde bütün kelimeler aynı ana yazılıyor (satır senkronu). Rozet
+ * ve sıralama için kelimelerin farklı zamanları olduğunu doğrularız.
+ */
+function rawHasWordTiming(r: any): boolean {
+  if (!r) return false;
+  if (r.hasWordSync) return true;
+  if (typeof r.lyricsfile !== 'string' || !r.lyricsfile.includes('words:')) return false;
+  return linesHaveWordTiming(parseAnySyncedLyrics(r.lyricsfile, r.syncedLyrics));
 }
 
 /**
@@ -715,15 +731,14 @@ function scoreResult(result: any, expectedArtist: string, expectedTrack: string)
   const artistSim = expectedArtist ? similarity(result.artistName, expectedArtist) : 0.8;
   const trackSim = expectedTrack ? similarity(result.trackName, expectedTrack) : 0.8;
   const score = expectedArtist ? artistSim * 0.65 + trackSim * 0.35 : trackSim;
-  const hasWord = !!result.hasWordSync || (typeof result.lyricsfile === 'string' && result.lyricsfile.includes('words:'));
+  const hasWord = rawHasWordTiming(result);
   const wordBonus = hasWord ? 0.003 : 0;
   const syncBonus = result.syncedLyrics ? 0.001 : 0;
   return score + wordBonus + syncBonus;
 }
 
 function pickBest(results: any[], expectedArtist: string, expectedTrack: string): any | null {
-  const isWordSync = (r: any) =>
-    !!r.hasWordSync || (typeof r.lyricsfile === 'string' && r.lyricsfile.includes('words:'));
+  const isWordSync = (r: any) => rawHasWordTiming(r);
 
   if (!expectedArtist && !expectedTrack) {
     return results.find(isWordSync) || results.find((r) => r.syncedLyrics) || results[0] || null;
@@ -800,11 +815,9 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
         if (getRes.ok) {
           const directData = await getRes.json();
           if (directData) {
-            const hasWord =
-              !!directData.hasWordSync ||
-              (typeof directData.lyricsfile === 'string' && directData.lyricsfile.includes('words:'));
+            const hasWord = rawHasWordTiming(directData);
             const parsed = parseAnySyncedLyrics(directData.lyricsfile, directData.syncedLyrics);
-            const actuallyHasWords = hasWord || parsed.some((l) => !!l.words && l.words.length > 0);
+            const actuallyHasWords = hasWord || linesHaveWordTiming(parsed);
 
             directCandidate = {
               id: `lrclib-${directData.id}`,
@@ -917,13 +930,13 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
         const sortedCandidates: LyricsCandidate[] = Array.from(allCandidatesMap.values())
           .sort((a, b) => {
             const aWord =
-              a.r.hasWordSync || (typeof a.r.lyricsfile === 'string' && a.r.lyricsfile.includes('words:'))
+              rawHasWordTiming(a.r)
                 ? 2
                 : a.r.syncedLyrics
                 ? 1
                 : 0;
             const bWord =
-              b.r.hasWordSync || (typeof b.r.lyricsfile === 'string' && b.r.lyricsfile.includes('words:'))
+              rawHasWordTiming(b.r)
                 ? 2
                 : b.r.syncedLyrics
                 ? 1
@@ -932,8 +945,7 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
             return b.score - a.score;
           })
           .map(({ r }) => {
-            const hasWord =
-              !!r.hasWordSync || (typeof r.lyricsfile === 'string' && r.lyricsfile.includes('words:'));
+            const hasWord = rawHasWordTiming(r);
             return {
               id: `lrclib-${r.id}`,
               trackName: r.trackName,
@@ -951,7 +963,7 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
 
         const parsed = parseAnySyncedLyrics(bestLocal.lyricsfile, bestLocal.syncedLyrics);
         const actuallyHasWords =
-          !!bestLocal.hasWordSync || parsed.some((l) => !!l.words && l.words.length > 0);
+          !!bestLocal.hasWordSync || linesHaveWordTiming(parsed);
 
         return {
           id: `lrclib-${bestLocal.id}`,
@@ -972,13 +984,13 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
     const lrclibCandidates: LyricsCandidate[] = Array.from(allCandidatesMap.values())
       .sort((a, b) => {
         const aWord =
-          a.r.hasWordSync || (typeof a.r.lyricsfile === 'string' && a.r.lyricsfile.includes('words:'))
+          rawHasWordTiming(a.r)
             ? 2
             : a.r.syncedLyrics
             ? 1
             : 0;
         const bWord =
-          b.r.hasWordSync || (typeof b.r.lyricsfile === 'string' && b.r.lyricsfile.includes('words:'))
+          rawHasWordTiming(b.r)
             ? 2
             : b.r.syncedLyrics
             ? 1
@@ -987,8 +999,7 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
         return b.score - a.score;
       })
       .map(({ r }) => {
-        const hasWord =
-          !!r.hasWordSync || (typeof r.lyricsfile === 'string' && r.lyricsfile.includes('words:'));
+        const hasWord = rawHasWordTiming(r);
         return {
           id: `lrclib-${r.id}`,
           trackName: r.trackName,
@@ -1014,7 +1025,7 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
     const best = pickBest(allResults, expectedArtist, expectedTrack);
     if (best && (best.syncedLyrics || best.lyricsfile || best.plainLyrics)) {
       const parsed = parseAnySyncedLyrics(best.lyricsfile, best.syncedLyrics);
-      const actuallyHasWords = !!best.hasWordSync || parsed.some((l) => !!l.words && l.words.length > 0);
+      const actuallyHasWords = !!best.hasWordSync || linesHaveWordTiming(parsed);
 
       return {
         id: `lrclib-${best.id}`,
@@ -1288,8 +1299,9 @@ function buildLrcRedResult(hit: LrcRedHit, ttml: string): LyricsResult | null {
     plainLyrics: null,
     ttml,
     // Belge gerçekten hece zamanlaması taşıyor mu? `lrc:timing="Line"`
-    // belgeleri satır satır senkrondur; onlara "WORD SYNC" demek yanlıştı.
-    hasWordSync: parsedLines.some((line) => !!line.words && line.words.length > 0),
+    // belgeleri satır satır senkrondur; parser her kelimeyi aynı başlangıç
+    // zamanıyla üretir. Yalnızca farklı kelime zamanları "WORD SYNC" sayılır.
+    hasWordSync: linesHaveWordTiming(parsedLines),
     parsedLines,
     source: 'lrc.red',
   };
@@ -1356,11 +1368,26 @@ interface LrcRedEntry {
 
 /** Sonuç hece (kelime) zamanlaması taşıyor mu? */
 function hasWordTiming(result: LyricsResult): boolean {
-  if (result.hasWordSync) return true;
-  return (
-    Array.isArray(result.parsedLines) &&
-    result.parsedLines.some((line) => !!line.words && line.words.length > 0)
-  );
+  /*
+   * Eski kontrol "herhangi bir satırda `words` dizisi var mı" idi. lrc.red'in
+   * `lrc:timing="Line"` belgelerinde parser satırı kelimelere böldüğü için bu
+   * kontrol yanlışlıkla TRUE dönüyor, satır senkronlu lrc.red sonucu gerçek
+   * hece senkronlu LRCLIB sonucunun önüne geçiyordu. Artık kelimelerin
+   * gerçekten farklı başlangıç zamanları olması gerekir.
+   */
+  if (Array.isArray(result.parsedLines) && result.parsedLines.length > 0) {
+    if (linesHaveWordTiming(result.parsedLines)) return true;
+    // Parser bu kaynak için kelime dizisi üretmiyorsa (ör. sunucu
+    // `hasWordSync` işaretli ama yalnızca LRC satırları var) sağlayıcının
+    // kendi işaretine güvenilir. lrc.red'in satır senkronlu belgelerinde ise
+    // parser aynı zamanlı kelimeler üretir; yukarıdaki kontrol onları eler.
+    const parserProducedWords = result.parsedLines.some(
+      (line) => !!line.words && line.words.length > 0
+    );
+    if (parserProducedWords) return false;
+  }
+  // Satırlar yoksa veya parser kelime üretmediyse kaydın işaretine güvenilir.
+  return !!result.hasWordSync;
 }
 
 /**
@@ -1399,6 +1426,39 @@ function lyricsQualityRank(result: LyricsResult, lrclibFirst: boolean): number {
   if (isLrcRed) return lrclibFirst ? 7 : 6;
   if (isLrclib) return lrclibFirst ? 6 : 7;
   return 5;
+}
+
+/**
+ * Bir söz sonucunun kalite kademesi (küçük = daha iyi).
+ *
+ * Otomatik aramada kaynakların birbirini geçmesini engellemek için kullanılır:
+ * yalnızca **daha üst kademe** sonuç mevcut kaydın yerine yazılır.
+ */
+export function lyricsResultQualityRank(
+  result: LyricsResult,
+  lrclibFirst = false
+): number {
+  return lyricsQualityRank(result, lrclibFirst);
+}
+
+/**
+ * Otomatik aramada gelen sonuç, önbellekteki kaydın yerine yazılmalı mı?
+ *
+ * - Kullanıcının elle seçtiği söz **asla** ezilmez.
+ * - Eşit ya da daha düşük kademedeki sonuç yazılmaz (sağlayıcıların yarış
+ *   hâlinde cevap vermesi artık sonucu belirlemiyor; sıra sabit).
+ */
+export function shouldUpgradeLyrics(
+  existing: LyricsResult | null | undefined,
+  incoming: LyricsResult,
+  lrclibFirst = false
+): boolean {
+  if (!existing) return true;
+  if (existing.isUserSelected) return false;
+  return (
+    lyricsResultQualityRank(incoming, lrclibFirst) <
+    lyricsResultQualityRank(existing, lrclibFirst)
+  );
 }
 
 /** Kademe sırasına göre en iyi sonucu seçer; eşitlikte puan kazanır. */
@@ -1669,8 +1729,7 @@ export async function searchAllCandidates(query: string, artist = ''): Promise<L
           const cid = `lrclib-${r.id}`;
           if (!seenIds.has(cid)) {
             seenIds.add(cid);
-            const hasWord =
-              !!r.hasWordSync || (typeof r.lyricsfile === 'string' && r.lyricsfile.includes('words:'));
+            const hasWord = rawHasWordTiming(r);
             candidates.push({
               id: cid,
               trackName: r.trackName,
@@ -1817,14 +1876,13 @@ export async function resolveCandidateToLyricsResult(
           synced = d.syncedLyrics || null;
           plain = d.plainLyrics || null;
           lyricsfile = d.lyricsfile || null;
-          hasWordSync =
-            !!d.hasWordSync || (typeof d.lyricsfile === 'string' && d.lyricsfile.includes('words:'));
+          hasWordSync = rawHasWordTiming(d);
         }
       } catch {}
     }
 
     const parsedLines = parseAnySyncedLyrics(lyricsfile, synced);
-    const actuallyHasWords = hasWordSync || parsedLines.some((l) => !!l.words && l.words.length > 0);
+    const actuallyHasWords = hasWordSync || linesHaveWordTiming(parsedLines);
 
     return {
       id: candidate.id,

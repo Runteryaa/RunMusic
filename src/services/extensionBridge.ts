@@ -7,6 +7,10 @@ import { useDownloadStore } from '../store/useDownloadStore';
 import { useOptimisticPlayerStore } from '../store/useOptimisticPlayerStore';
 import { startDownload, cancelDownload } from './downloadManager';
 import {
+  buildMissingArtworkBatch,
+  buildPreservingMetadataBatch,
+} from './metadataMerge';
+import {
   skipToPreviousTrack,
   addTracksToQueue,
   trackKey,
@@ -306,15 +310,33 @@ export async function handleBridgeMessage(
           await TrackPlayer.setQueue(newQueue);
           await TrackPlayer.play();
 
-          // Store meta verilerini eşitle
-          if (nativeTrack.artwork) {
-            useStore.getState().setArtwork(trackId, nativeTrack.artwork as string);
+          // Store meta verilerini eşitle. Kullanıcı düzenlemesi varsa korunur;
+          // yalnızca eksik alanlar ve eksik kapak tamamlanır.
+          {
+            const store = useStore.getState();
+            const ids = [trackId];
+            const metaBatch = buildPreservingMetadataBatch({
+              ids,
+              incoming: {
+                title: nativeTrack.title,
+                artist: nativeTrack.artist,
+                artwork:
+                  typeof nativeTrack.artwork === 'string' ? nativeTrack.artwork : undefined,
+              },
+              existing: store.metadataMap,
+            });
+            if (Object.keys(metaBatch).length > 0) {
+              store.setBatchTrackMetadata(metaBatch);
+            }
+            const artworkBatch = buildMissingArtworkBatch({
+              ids,
+              artwork: typeof nativeTrack.artwork === 'string' ? nativeTrack.artwork : undefined,
+              existing: store.artworkMap,
+            });
+            if (Object.keys(artworkBatch).length > 0) {
+              store.setBatchArtworks(artworkBatch);
+            }
           }
-          useStore.getState().setTrackMetadata(trackId, {
-            title: nativeTrack.title,
-            artist: nativeTrack.artist,
-            artwork: typeof nativeTrack.artwork === 'string' ? nativeTrack.artwork : undefined,
-          });
           useStore.setState({
             contextIds: [trackId],
             upNextIds: preservedUpNextTracks.map((t) => trackKey(t)),
@@ -377,15 +399,38 @@ export async function handleBridgeMessage(
               );
             }
 
-            for (const t of tracksToAdd) {
-              if (t.artwork) {
-                useStore.getState().setArtwork(t.id, t.artwork as string);
+            {
+              const store = useStore.getState();
+              const metaBatch: Record<string, any> = {};
+              const artworkBatch: Record<string, string> = {};
+              for (const t of tracksToAdd) {
+                Object.assign(
+                  metaBatch,
+                  buildPreservingMetadataBatch({
+                    ids: [t.id],
+                    incoming: {
+                      title: t.title,
+                      artist: t.artist,
+                      artwork: typeof t.artwork === 'string' ? t.artwork : undefined,
+                    },
+                    existing: store.metadataMap,
+                  })
+                );
+                Object.assign(
+                  artworkBatch,
+                  buildMissingArtworkBatch({
+                    ids: [t.id],
+                    artwork: typeof t.artwork === 'string' ? t.artwork : undefined,
+                    existing: store.artworkMap,
+                  })
+                );
               }
-              useStore.getState().setTrackMetadata(t.id, {
-                title: t.title,
-                artist: t.artist,
-                artwork: typeof t.artwork === 'string' ? t.artwork : undefined,
-              });
+              if (Object.keys(metaBatch).length > 0) {
+                store.setBatchTrackMetadata(metaBatch);
+              }
+              if (Object.keys(artworkBatch).length > 0) {
+                store.setBatchArtworks(artworkBatch);
+              }
             }
             reply(true, { addedCount: tracksToAdd.length });
           } else {

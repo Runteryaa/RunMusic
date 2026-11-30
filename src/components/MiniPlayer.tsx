@@ -204,7 +204,9 @@ function MiniPlayerImpl({ isEmbedded = false }: { isEmbedded?: boolean } = {}) {
 
   const gestureSkipPrev = useCallback(async () => {
     try {
-      await player.skipToPrevious();
+      // Kaydırma açıkça "önceki parça" demektir: parça 3 saniyeyi geçmiş olsa
+      // bile başa sarma, doğrudan önceki parçaya geç.
+      await player.skipToPrevious({ restartCurrent: false });
     } catch (e) {
       console.warn('Gesture skip prev failed', e);
     } finally {
@@ -270,14 +272,27 @@ function MiniPlayerImpl({ isEmbedded = false }: { isEmbedded?: boolean } = {}) {
   // PanResponder for gestures
   const panResponder = useMemo(
     () => {
+      /*
+       * Jest, yalnızca **belirgin** yatay kaydırmalarda sahiplenilir.
+       * Eskiden 12 px'lik her hareket (ve her yönde) jesti ele geçiriyordu;
+       * düğmeye basarken parmağın doğal kayması `onPress`i iptal ediyor,
+       * sonuçta düğme animasyon oynayıp hiçbir şey yapmıyormuş gibi
+       * görünüyordu.
+       */
+      const shouldStartSwipe = (dx: number, dy: number) => {
+        if (isMiniSkippingRef.current) return false;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        if (absX > 24 && absX > absY * 1.4) return true;
+        return dy < -24 && absY > absX * 1.4;
+      };
+
       // eslint-disable-next-line react-hooks/refs
       return PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => false,
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          !isMiniSkippingRef.current && (Math.abs(gesture.dx) > 12 || gesture.dy < -12),
-        onMoveShouldSetPanResponderCapture: (_, gesture) =>
-          !isMiniSkippingRef.current && (Math.abs(gesture.dx) > 12 || gesture.dy < -12),
+        onMoveShouldSetPanResponder: (_, gesture) => shouldStartSwipe(gesture.dx, gesture.dy),
+        onMoveShouldSetPanResponderCapture: (_, gesture) => shouldStartSwipe(gesture.dx, gesture.dy),
         onPanResponderMove: (_, gesture) => {
           if (isMiniSkippingRef.current) return;
           if (gesture.dy < -15 && Math.abs(gesture.dy) > Math.abs(gesture.dx)) return;
@@ -332,6 +347,15 @@ function MiniPlayerImpl({ isEmbedded = false }: { isEmbedded?: boolean } = {}) {
               useNativeDriver: true,
             }).start();
           }
+        },
+        onPanResponderTerminate: () => {
+          if (isMiniSkippingRef.current) return;
+          Animated.spring(miniPanX, {
+            toValue: 0,
+            tension: 100,
+            friction: 10,
+            useNativeDriver: true,
+          }).start();
         },
       });
     },
@@ -398,8 +422,7 @@ function MiniPlayerImpl({ isEmbedded = false }: { isEmbedded?: boolean } = {}) {
         styles.miniPlayerContainer,
         isEmbedded && styles.miniPlayerContainerEmbedded,
         { borderColor: theme.border || 'rgba(255, 255, 255, 0.12)' },
-      ]}
-      {...panResponder.panHandlers}>
+      ]}>
       {/* Tema renginden koyu zemine geçen yüzey: düz #18181b yerine marka
           rengiyle hafifçe aydınlanan mini player. Embedded modda (tam ekran
           oynatıcının içinde) kapalı; orada zaten kapak rengi var. */}
@@ -416,7 +439,15 @@ function MiniPlayerImpl({ isEmbedded = false }: { isEmbedded?: boolean } = {}) {
       <MiniPlayerProgressBar active={!isFullscreenPlayerOpen} color={theme.primary} />
 
       <View style={styles.contentRow}>
-        <View style={{ flex: 1, overflow: 'hidden', marginRight: 4 }}>
+        {/*
+         * Kaydırma jesti YALNIZCA bilgi alanına bağlıdır; sağdaki oynat/
+         * ileri düğmeleri jestin dışında kalır. Jest, düğme alanını da
+         * kapsadığında parmağın doğal kayması dokunuşu iptal ediyor ve
+         * düğme "animasyon oynayıp hiçbir şey yapmıyor" gibi görünüyordu.
+         */}
+        <View
+          style={{ flex: 1, overflow: 'hidden', marginRight: 4 }}
+          {...panResponder.panHandlers}>
           <Animated.View
             style={[
               styles.animatedInfoRow,

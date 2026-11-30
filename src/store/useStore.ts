@@ -374,22 +374,32 @@ export const useStore = create<AppState>()(
       metadataMap: {},
       setTrackMetadata: (id, metadata) =>
         set((state) => {
-          const artworkUpdate = metadata.artwork ? { [id]: metadata.artwork } : {};
+          /*
+           * Var olan kayıtla BİRLEŞTİRİLİR. Böylece yalnızca birkaç alan
+           * gönderen çağıranlar (ör. sanatçı yeniden adlandırma, indirme
+           * eşitlemesi) süre veya kullanıcının düzenlediği diğer alanları
+           * kazara silmez. `undefined` göndermek alanı yine de temizler.
+           */
+          const merged = { ...(state.metadataMap[id] || {}), ...metadata };
+          const artworkUpdate = merged.artwork ? { [id]: merged.artwork } : {};
           return {
-            metadataMap: { ...state.metadataMap, [id]: metadata },
+            metadataMap: { ...state.metadataMap, [id]: merged },
             artworkMap: { ...state.artworkMap, ...artworkUpdate },
           };
         }),
       setBatchTrackMetadata: (batch) =>
         set((state) => {
           const artworkUpdates: Record<string, string> = {};
+          const nextMetadata = { ...state.metadataMap };
           for (const [id, meta] of Object.entries(batch)) {
-            if (meta.artwork) {
-              artworkUpdates[id] = meta.artwork;
+            const merged = { ...(nextMetadata[id] || {}), ...meta };
+            nextMetadata[id] = merged;
+            if (merged.artwork) {
+              artworkUpdates[id] = merged.artwork;
             }
           }
           return {
-            metadataMap: { ...state.metadataMap, ...batch },
+            metadataMap: nextMetadata,
             artworkMap: { ...state.artworkMap, ...artworkUpdates },
           };
         }),

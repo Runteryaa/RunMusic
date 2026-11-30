@@ -66,12 +66,14 @@ import {
   searchAllCandidates,
   resolveCandidateToLyricsResult,
   parseAnySyncedLyrics,
+  shouldUpgradeLyrics,
   getLyricsCacheKeys,
   cleanDisplayTitle,
   getSearchKeywords,
   LRCLIB_HEADERS,
   fetchGeniusLyricsByUrl,
   buildLyricRows,
+  linesHaveWordTiming,
   splitBackgroundVocals,
   isGeniusSectionHeader,
   getGeniusSectionLabel,
@@ -99,6 +101,7 @@ import {
   type QueueRow,
   type QueueSections,
   type QueueTrackLike,
+  type PlaybackMode,
 } from '../services/queueController';
 import { UpNextRow, type UpNextItem } from './QueueUpNextList';
 import { Swipeable } from 'react-native-gesture-handler';
@@ -166,6 +169,46 @@ function ArtistLinks({
 }
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+/**
+ * Döngü düğmesinin uzun basış açılır menüsü.
+ *
+ * Menü, mevcut düğmenin bulunduğu yeri **bırakmadan** dört modu tek sırada
+ * gösterir: seçili modun yuvası düğmenin tam üstüne denk gelir, diğerleri
+ * iki yana açılır. Böylece kullanıcı tek dokunuşla istediği moda geçer.
+ */
+const PLAYBACK_MODE_MENU_ORDER: PlaybackMode[] = [
+  'repeat-one',
+  'repeat-all',
+  'shuffle',
+  'smart',
+];
+const PLAYBACK_MODE_MENU_SLOT = 50;
+const PLAYBACK_MODE_MENU_PADDING = 6;
+const PLAYBACK_MODE_MENU_WIDTH =
+  PLAYBACK_MODE_MENU_SLOT * PLAYBACK_MODE_MENU_ORDER.length + PLAYBACK_MODE_MENU_PADDING * 2;
+const PLAYBACK_MODE_MENU_HEIGHT = 56;
+
+function PlaybackModeGlyph({
+  mode,
+  size,
+  color,
+}: {
+  mode: PlaybackMode;
+  size: number;
+  color: string;
+}) {
+  if (mode === 'repeat-one') {
+    return <MaterialCommunityIcons name="repeat-once" size={size} color={color} />;
+  }
+  return (
+    <Ionicons
+      name={mode === 'smart' ? 'sparkles' : mode === 'shuffle' ? 'shuffle' : 'repeat'}
+      size={size}
+      color={color}
+    />
+  );
+}
 const ARTWORK_SIZE = Math.min(SCREEN_WIDTH - 56, 350);
 /** Sözler/kuyruk açıkken sağ köşeye yerleşen küçük kapak boyutu. */
 const MINI_COVER_SIZE = 52;
@@ -1344,8 +1387,11 @@ function LyricsPanel({
 
   const hasWordSync = useMemo(() => {
     if (!currentLyrics) return false;
-    if (currentLyrics.hasWordSync) return true;
-    return parsedLines.some((l) => !!l.words && l.words.length > 0);
+    // Rozet yalnızca satırların gerçekten farklı kelime zamanları taşıdığı
+    // durumda "Word Sync" der. `currentLyrics.hasWordSync` eski/yanlış
+    // kayıtlarda bayat olabildiği için tek başına güvenilmez.
+    if (parsedLines.length > 0) return linesHaveWordTiming(parsedLines);
+    return !!currentLyrics.hasWordSync;
   }, [currentLyrics, parsedLines]);
   const hasLyricsContent = parsedLines.length > 0 || !!currentLyrics?.plainLyrics;
 
@@ -2366,6 +2412,16 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
   const [isAddToPlaylistOpen, setIsAddToPlaylistOpen] = useState(false);
   const [customTimerMinutes, setCustomTimerMinutes] = useState('');
   const [sleepTimerRemaining, setSleepTimerRemaining] = useState<string>('');
+
+  /** Döngü düğmesinin uzun basış menüsü (konum düğmeye göre ölçülür). */
+  const [isPlaybackModeMenuOpen, setIsPlaybackModeMenuOpen] = useState(false);
+  const [playbackModeMenuPos, setPlaybackModeMenuPos] = useState({ left: 0, top: 0 });
+  const playerRootRef = useRef<any>(null);
+  const loopButtonRef = useRef<any>(null);
+  /** Otomatik söz araması: aynı parça için yükseltme en fazla bir kez denenir. */
+  const attemptedLyricsUpgradesRef = useRef<Set<string>>(new Set());
+  /** Aynı anda başlayan aramalardan yalnızca en yenisi uygulanır. */
+  const lyricsRequestIdRef = useRef(0);
 
   // Sleep Timer store
   const isSleepTimerActive = useSleepTimerStore((s) => s.isActive);
@@ -3816,6 +3872,15 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
         ? player.activeTrack.duration
         : undefined);
 
+    const cacheKeys = getLyricsCacheKeys({
+      id: localActiveTrack.id,
+      url: localActiveTrack.url,
+      title,
+      artist: cleanArtist,
+      rawTitle: localActiveTrack.title,
+    });
+    const upgradeKey = localActiveTrack.id || localActiveTrack.url || title;
+
     if (!force) {
       const cached = getLyricsFromCache({
         id: localActiveTrack.id,
@@ -3831,7 +3896,24 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
         if (cached.candidates && cached.candidates.length > 0) {
           setCandidatesList(cached.candidates);
         }
-        return;
+        /*
+         * Sağlayıcı yarışı düzeltmesi: önbellekte daha önce ilk cevap veren
+         * (ve daha düşük kademedeki) sağlayıcının sözü olabilir. Kullanıcı
+         * seçimi ve gerçek kelime senkronu kesin sonuçtur; bunlar dışında,
+         * oturumda bir kez daha iyi bir sonuç için arama yapılır.
+         */
+        const cachedHasWordTiming =
+          cached.parsedLines && cached.parsedLines.length > 0
+            ? linesHaveWordTiming(cached.parsedLines)
+            : !!cached.hasWordSync;
+        if (
+          cached.isUserSelected ||
+          cachedHasWordTiming ||
+          attemptedLyricsUpgradesRef.current.has(upgradeKey)
+        ) {
+          return;
+        }
+        attemptedLyricsUpgradesRef.current.add(upgradeKey);
       }
     }
 
@@ -3843,14 +3925,18 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
       return;
     }
 
+    const requestId = ++lyricsRequestIdRef.current;
     setIsLoadingLyrics(true);
     try {
+      const preference = useStore.getState().preferences.lyricsSourcePreference;
       const result = await fetchLyricsOnline(
         title,
         cleanArtist,
-        useStore.getState().preferences.lyricsSourcePreference,
+        preference,
         durationForLyrics
       );
+      // Daha yeni bir arama başladıysa bu (geç kalan) sonucu uygulama.
+      if (requestId !== lyricsRequestIdRef.current) return;
       if (result) {
         // Asenkron istek dönerken kullanıcı manuel bir seçim yaptıysa veya cache'e lyric kaydedildiyse ezme!
         const existing = getLyricsFromCache({
@@ -3860,7 +3946,16 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
           artist: cleanArtist,
           rawTitle: localActiveTrack.title,
         });
-        if (existing && !force) {
+        /*
+         * Önbellekteki kayıt, ilk cevap veren sağlayıcıdan gelmiş olabilir.
+         * Yalnızca daha üst kademe (ör. lrc.red hece senkronu) bir sonuç
+         * mevcut kaydın yerine yazılır; kullanıcı seçimi asla ezilmez.
+         */
+        if (
+          existing &&
+          !force &&
+          !shouldUpgradeLyrics(existing, result, preference === 'lrclib_first')
+        ) {
           return;
         }
 
@@ -3882,19 +3977,12 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
         if (result.candidates && result.candidates.length > 0) {
           setCandidatesList(result.candidates);
         }
-        const altKeys = getLyricsCacheKeys({
-          id: localActiveTrack.id,
-          url: localActiveTrack.url,
-          title,
-          artist: cleanArtist,
-          rawTitle: localActiveTrack.title,
-        });
         const saveId = localActiveTrack.id || localActiveTrack.url || title;
         const initialSaved: LyricsResult = {
           ...result,
           selectedCandidateId: result.id,
         };
-        setLyrics(saveId, initialSaved, altKeys);
+        setLyrics(saveId, initialSaved, cacheKeys);
         if (localActiveTrack?.id) {
           remoteSyncManager.broadcastLyricsUpdate(localActiveTrack.id);
         }
@@ -3902,7 +3990,7 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
     } catch (e) {
       console.warn('Failed to load lyrics', e);
     } finally {
-      setIsLoadingLyrics(false);
+      if (requestId === lyricsRequestIdRef.current) setIsLoadingLyrics(false);
     }
   };
 
@@ -4640,6 +4728,57 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
     }
   }, [player, isQueueMode, refreshQueueSections, refreshQueue]);
 
+  const closePlaybackModeMenu = useCallback(() => {
+    setIsPlaybackModeMenuOpen(false);
+  }, []);
+
+  /**
+   * Menüyü düğmenin üzerine aç: seçili modun yuvası düğme merkezine denk
+   * gelecek şekilde konum hesaplanır (ekran kenarlarına taşmadan).
+   */
+  const openPlaybackModeMenu = useCallback(() => {
+    const root = playerRootRef.current;
+    const button = loopButtonRef.current;
+    if (!root || !button) {
+      setIsPlaybackModeMenuOpen(true);
+      return;
+    }
+    const currentIndex = Math.max(0, PLAYBACK_MODE_MENU_ORDER.indexOf(playbackMode));
+    root.measureInWindow((rootX: number, rootY: number, rootWidth: number) => {
+      button.measureInWindow((bx: number, by: number, bw: number, bh: number) => {
+        const centerX = bx - rootX + bw / 2;
+        const centerY = by - rootY + bh / 2;
+        const desiredLeft =
+          centerX -
+          PLAYBACK_MODE_MENU_PADDING -
+          (currentIndex + 0.5) * PLAYBACK_MODE_MENU_SLOT;
+        const maxLeft = Math.max(8, rootWidth - PLAYBACK_MODE_MENU_WIDTH - 8);
+        setPlaybackModeMenuPos({
+          left: Math.min(Math.max(8, desiredLeft), maxLeft),
+          top: Math.max(insets.top + 8, centerY - PLAYBACK_MODE_MENU_HEIGHT / 2),
+        });
+        setIsPlaybackModeMenuOpen(true);
+      });
+    });
+  }, [playbackMode, insets.top]);
+
+  const selectPlaybackMode = useCallback(
+    async (mode: PlaybackMode) => {
+      setIsPlaybackModeMenuOpen(false);
+      if (mode === playbackMode) return;
+      await player.setPlaybackMode(mode);
+      if (!player.isRemote && isQueueMode) {
+        await refreshQueueSections();
+        await refreshQueue();
+      }
+    },
+    [player, playbackMode, isQueueMode, refreshQueueSections, refreshQueue]
+  );
+
+  useEffect(() => {
+    if (!isFullscreenPlayerOpen) setIsPlaybackModeMenuOpen(false);
+  }, [isFullscreenPlayerOpen]);
+
   // Gestures: Middle container (Interactive Carousel Artwork / Lyrics)
   const artworkPanResponder = useMemo(
     () =>
@@ -4776,12 +4915,14 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
         onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_, gesture) => {
           if (isLyricsMode || isQueueMode || isSleepTimerMode || isConnectMode) return false;
-          // Sadece net aşağı kaydırmalarda aktif ol (diğer gesture'larla çakışmamak için)
-          return gesture.dy > 20 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.5;
+          // Yalnızca net aşağı kaydırmalarda aktif ol. Eşik düşük olduğunda
+          // düğmeye basarken parmağın hafifçe kayması dokunuşu iptal ediyor
+          // ("buton animasyon oynuyor ama iş yapmıyor") gibi görünüyordu.
+          return gesture.dy > 26 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.7;
         },
         onMoveShouldSetPanResponderCapture: (_, gesture) => {
           if (isLyricsMode || isQueueMode || isSleepTimerMode || isConnectMode) return false;
-          return gesture.dy > 20 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.5;
+          return gesture.dy > 26 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.7;
         },
         onPanResponderRelease: (_, gesture) => {
           if (isLyricsMode || isQueueMode || isSleepTimerMode || isConnectMode) return;
@@ -4800,6 +4941,7 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
 
   return (
     <View
+      ref={playerRootRef}
       {...globalPanResponder.panHandlers}
       style={[
         styles.fullscreenContainer,
@@ -6015,16 +6157,19 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
 
             {/* Orta: Karışık ve Tekrar Kontrolleri (Tek Buton) + Uyku Zamanlayıcısı */}
             <View style={styles.appleCenterUtilRow}>
-              <TouchableOpacity
-                style={[
-                  styles.appleSubUtilBtn,
-                  isPlaybackModeActive && styles.appleSubUtilBtnActive,
-                ]}
-                onPress={togglePlaybackMode}
-                accessibilityRole="button"
-                accessibilityLabel={playbackModeLabel}
-                accessibilityHint={t('player.playback_mode_hint')}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <View ref={loopButtonRef} collapsable={false}>
+                <TouchableOpacity
+                  style={[
+                    styles.appleSubUtilBtn,
+                    isPlaybackModeActive && styles.appleSubUtilBtnActive,
+                  ]}
+                  onPress={togglePlaybackMode}
+                  onLongPress={openPlaybackModeMenu}
+                  delayLongPress={280}
+                  accessibilityRole="button"
+                  accessibilityLabel={playbackModeLabel}
+                  accessibilityHint={t('player.playback_mode_hint')}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                 {playbackMode === 'repeat-one' ? (
                   <MaterialCommunityIcons
                     name="repeat-once"
@@ -6044,7 +6189,8 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                     color={isPlaybackModeActive ? theme.primary : 'rgba(255, 255, 255, 0.55)'}
                   />
                 )}
-              </TouchableOpacity>
+                </TouchableOpacity>
+              </View>
 
               {/* RunMusic Connecto Butonu (Shuffle ile Sleep Timer arasında) */}
               <TouchableOpacity
@@ -6545,6 +6691,62 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
             </TouchableOpacity>
           </View>
         )}
+
+        {/*
+          Döngü düğmesinin uzun basış menüsü.
+          Düğme yerinden kıpırdamaz; seçili modun yuvası tam düğmenin üzerine
+          gelir ve diğer üç mod iki yana açılır. Dışarı dokunmak kapatır.
+        */}
+        {isPlaybackModeMenuOpen ? (
+          <>
+            <Pressable
+              style={styles.playbackModeMenuBackdrop}
+              onPress={closePlaybackModeMenu}
+              accessible={false}
+            />
+            <View
+              style={[
+                styles.playbackModeMenu,
+                {
+                  left: playbackModeMenuPos.left,
+                  top: playbackModeMenuPos.top,
+                  borderColor: withAlpha(theme.primary, 0.35),
+                },
+              ]}>
+              {PLAYBACK_MODE_MENU_ORDER.map((mode) => {
+                const active = mode === playbackMode;
+                const labelKey =
+                  mode === 'repeat-one'
+                    ? 'player.playback_mode_repeat_one'
+                    : mode === 'shuffle'
+                      ? 'player.playback_mode_shuffle'
+                      : mode === 'smart'
+                        ? 'player.playback_mode_smart'
+                        : 'player.playback_mode_repeat_all';
+                const label = t(labelKey);
+                return (
+                  <TouchableOpacity
+                    key={mode}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => selectPlaybackMode(mode)}
+                    style={[
+                      styles.playbackModeMenuItem,
+                      active && { backgroundColor: theme.primary },
+                    ]}>
+                    <PlaybackModeGlyph
+                      mode={mode}
+                      size={21}
+                      color={active ? '#ffffff' : 'rgba(255, 255, 255, 0.72)'}
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </>
+        ) : null}
 
       </View>
   );
@@ -7234,6 +7436,41 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.32)',
+  },
+  /** Döngü uzun basış menüsü: dışarı dokunma katmanı. */
+  playbackModeMenuBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 60,
+    backgroundColor: 'transparent',
+  },
+  playbackModeMenu: {
+    position: 'absolute',
+    width: PLAYBACK_MODE_MENU_WIDTH,
+    height: PLAYBACK_MODE_MENU_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: PLAYBACK_MODE_MENU_PADDING,
+    borderRadius: PLAYBACK_MODE_MENU_HEIGHT / 2,
+    borderWidth: 1,
+    backgroundColor: 'rgba(24, 24, 27, 0.98)',
+    zIndex: 61,
+    elevation: 18,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+  },
+  playbackModeMenuItem: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    marginHorizontal: (PLAYBACK_MODE_MENU_SLOT - 44) / 2,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   connectClientsBadgeWrapper: {
     position: 'absolute',

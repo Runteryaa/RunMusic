@@ -5,6 +5,7 @@ import { isNetworkAvailable } from './networkAwareFetch';
 import { waitUntilOnline } from './networkStatus';
 import { useStore } from '../store/useStore';
 import { saveCachedLibrary } from './libraryStorage';
+import { buildMissingArtworkBatch, buildPreservingMetadataBatch } from './metadataMerge';
 import { t } from './i18n';
 import type { DownloadTask } from '../types/download';
 
@@ -490,7 +491,8 @@ async function addDownloadToLibraryInternal(downloadId: string): Promise<boolean
   useStore.getState().setLibrary(updatedAssets);
   saveCachedLibrary(updatedAssets).catch(() => {});
 
-  // Şarkı bilgilerini metadataMap ve artworkMap'e yaz ki kütüphanede sanatçı, başlık ve kapak anında görünsün
+  // Şarkı bilgilerini metadataMap ve artworkMap'e yaz ki kütüphanede sanatçı, başlık ve kapak anında görünsün.
+  // Var olan (kullanıcı düzenlemesi olabilecek) kayıtlar KORUNUR; yalnızca eksik alanlar tamamlanır.
   if (task.title || task.artist || task.artwork) {
     const metaPayload = {
       title: task.title,
@@ -505,11 +507,22 @@ async function addDownloadToLibraryInternal(downloadId: string): Promise<boolean
       task.id,
       targetFileUri,
     ]));
-    for (const id of ids) {
-      useStore.getState().setTrackMetadata(id, metaPayload);
-      if (task.artwork) {
-        useStore.getState().setArtwork(id, task.artwork);
-      }
+    const store = useStore.getState();
+    const metaBatch = buildPreservingMetadataBatch({
+      ids,
+      incoming: metaPayload,
+      existing: store.metadataMap,
+    });
+    if (Object.keys(metaBatch).length > 0) {
+      store.setBatchTrackMetadata(metaBatch);
+    }
+    const artworkBatch = buildMissingArtworkBatch({
+      ids,
+      artwork: task.artwork,
+      existing: store.artworkMap,
+    });
+    if (Object.keys(artworkBatch).length > 0) {
+      useStore.getState().setBatchArtworks(artworkBatch);
     }
   }
 
@@ -567,6 +580,7 @@ export async function syncCompletedDownloadsWithLibrary(): Promise<MediaLibrary.
     );
   const newAssetsToAdd: MediaLibrary.Asset[] = [];
   const metaBatch: Record<string, any> = {};
+  const artworkBatch: Record<string, string> = {};
 
   for (const task of validTasks) {
     const assetId = task.mediaLibraryAssetId || `local_${task.id}`;
@@ -583,7 +597,8 @@ export async function syncCompletedDownloadsWithLibrary(): Promise<MediaLibrary.
       currentAssetUris.add(task.localFileUri!);
     }
 
-    // Metadata ve Artwork kayıtlarını toplu güncellemek üzere biriktir
+    // Metadata ve Artwork kayıtlarını toplu güncellemek üzere biriktir.
+    // Kullanıcı düzenlemeleri korunur: yalnızca eksik alanlar/kapaklar yazılır.
     if (task.title || task.artist || task.artwork) {
       const metaPayload = {
         title: task.title,
@@ -593,17 +608,24 @@ export async function syncCompletedDownloadsWithLibrary(): Promise<MediaLibrary.
       };
       const ids = [assetId, task.localFileUri!, task.id, `local_${task.id}`];
       if (task.mediaLibraryAssetId) ids.push(task.mediaLibraryAssetId);
-      for (const id of ids) {
-        metaBatch[id] = metaPayload;
-        if (task.artwork) {
-          useStore.getState().setArtwork(id, task.artwork);
-        }
-      }
+
+      const store = useStore.getState();
+      Object.assign(
+        metaBatch,
+        buildPreservingMetadataBatch({ ids, incoming: metaPayload, existing: store.metadataMap })
+      );
+      Object.assign(
+        artworkBatch,
+        buildMissingArtworkBatch({ ids, artwork: task.artwork, existing: store.artworkMap })
+      );
     }
   }
 
   if (Object.keys(metaBatch).length > 0) {
     useStore.getState().setBatchTrackMetadata(metaBatch);
+  }
+  if (Object.keys(artworkBatch).length > 0) {
+    useStore.getState().setBatchArtworks(artworkBatch);
   }
 
   if (newAssetsToAdd.length > 0) {

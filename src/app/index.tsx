@@ -35,6 +35,10 @@ import { TrackArtwork } from '../components/TrackArtwork';
 import { EditTrackModal, EditTrackTarget } from '../components/EditTrackModal';
 import { AddToPlaylistModal } from '../components/AddToPlaylistModal';
 import { mostRecentPlaylist } from '../services/playlists';
+import {
+  buildMissingArtworkBatch,
+  buildPreservingMetadataBatch,
+} from '../services/metadataMerge';
 import { AdBanner } from '../components/AdBanner';
 import { LyricsMatchesPanel } from '../components/LyricsMatchesPanel';
 import { getBatchMetadataAsync, getArtworkAsync } from '../../modules/audio-artwork/src';
@@ -592,11 +596,21 @@ export default function LibraryScreen() {
             };
             const ids = [item.asset.id, item.task.localFileUri!, item.task.id, `local_${item.task.id}`];
             if (item.task.mediaLibraryAssetId) ids.push(item.task.mediaLibraryAssetId);
-            for (const id of ids) {
-              metaBatchToSet[id] = metaPayload;
-              if (item.task.artwork) {
-                useStore.getState().setArtwork(id, item.task.artwork);
-              }
+
+            // Kullanıcının düzenlediği başlık/sanatçı/kapak ASLA ham indirme
+            // bilgisiyle ezilmez; yalnızca eksik alanlar tamamlanır.
+            const store = useStore.getState();
+            Object.assign(
+              metaBatchToSet,
+              buildPreservingMetadataBatch({ ids, incoming: metaPayload, existing: store.metadataMap })
+            );
+            const artworkBatch = buildMissingArtworkBatch({
+              ids,
+              artwork: item.task.artwork,
+              existing: store.artworkMap,
+            });
+            if (Object.keys(artworkBatch).length > 0) {
+              useStore.getState().setBatchArtworks(artworkBatch);
             }
           }
         }
@@ -1262,7 +1276,10 @@ export default function LibraryScreen() {
               styles.trackItem,
               isPlayingCurrent && [
                 styles.trackItemPlaying,
-                { borderColor: theme.border, backgroundColor: theme.surface },
+                // Arka plan OPAK kalmalı: `theme.surface` yarı saydam olduğu
+                // için çalınan satırın arkasındaki kaydırma eylemleri
+                // görünüyordu. Yalnızca kenarlık tema rengini alır.
+                { borderColor: theme.border },
               ],
             ]}>
             <TouchableOpacity
@@ -1370,7 +1387,8 @@ export default function LibraryScreen() {
               styles.trackItem,
               isPlayingCurrent && [
                 styles.trackItemPlaying,
-                { borderColor: theme.border, backgroundColor: theme.surface },
+                // Opak arka plan korunur (bkz. yerel satır açıklaması).
+                { borderColor: theme.border },
               ],
             ]}>
             <TouchableOpacity

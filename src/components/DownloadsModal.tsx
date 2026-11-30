@@ -19,6 +19,10 @@ import { useThemeStore } from '../store/useThemeStore';
 import { useStore } from '../store/useStore';
 import { useTranslation } from '../services/i18n';
 import { cleanTrackFields } from '../services/displayNames';
+import {
+  buildMissingArtworkBatch,
+  buildPreservingMetadataBatch,
+} from '../services/metadataMerge';
 import { setupTrackPlayerIfNeeded } from '../services/playerBootstrap';
 import { toPlayableTrack } from '../services/playbackUri';
 import {
@@ -66,14 +70,29 @@ export const DownloadsModal: React.FC = () => {
       });
       await TrackPlayer.setQueue([track]);
       await TrackPlayer.play();
-      if (item.artwork) {
-        useStore.getState().setArtwork(item.id, item.artwork);
-      }
-      useStore.getState().setTrackMetadata(item.id, {
-        title: fields.title || item.title,
-        artist: fields.artist || item.artist,
-        artwork: item.artwork,
+      // Kullanıcı düzenlemesi varsa korunur; yalnızca eksik alanlar doldurulur.
+      const store = useStore.getState();
+      const metaBatch = buildPreservingMetadataBatch({
+        ids: [item.id, item.localFileUri, item.mediaLibraryAssetId || ''],
+        incoming: {
+          title: fields.title || item.title,
+          artist: fields.artist || item.artist,
+          artwork: item.artwork,
+          duration: item.duration,
+        },
+        existing: store.metadataMap,
       });
+      if (Object.keys(metaBatch).length > 0) {
+        store.setBatchTrackMetadata(metaBatch);
+      }
+      const artworkBatch = buildMissingArtworkBatch({
+        ids: [item.id, item.localFileUri, item.mediaLibraryAssetId || ''],
+        artwork: item.artwork,
+        existing: store.artworkMap,
+      });
+      if (Object.keys(artworkBatch).length > 0) {
+        store.setBatchArtworks(artworkBatch);
+      }
       useStore.setState({
         contextIds: [item.id],
         upNextIds: [],

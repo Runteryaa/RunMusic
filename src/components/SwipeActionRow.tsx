@@ -195,6 +195,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderRadius: 14,
     overflow: 'hidden',
+    // Eylem katmanı her zaman içeriğin ALTINDA kalır. Android'de `zIndex`
+    // tek başına yetmediği için `elevation` de verilir; içerik katmanı
+    // opak olduğu sürece arkadaki eylemler görünmez.
+    zIndex: 0,
+    elevation: 0,
   },
   rightLayer: {
     right: 0,
@@ -226,6 +231,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   content: {
+    // Satırın kendi arka planı opak olmalı; aksi halde kaydırma sırasında
+    // açılan eylem katmanı yarı saydam satırın arkasından görünür.
     backgroundColor: 'transparent',
+    zIndex: 1,
+    elevation: 1,
   },
 });

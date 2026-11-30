@@ -1,6 +1,7 @@
 import type { LyricsCacheEntry } from './persistSanitize';
 import type { LyricsCandidate, LyricsResult } from './lyricsTypes';
 import { normalizeSearchText } from './searchUtils';
+import { linesHaveWordTiming } from './lyricsWordTiming';
 
 /**
  * Söz önbelleğinde arama (saf, native'siz).
@@ -174,11 +175,10 @@ function entryHasTiming(result: LyricsResult): boolean {
 
 /** Önbellekteki bir kayıt hece (kelime) senkronu taşıyor mu? */
 function entryHasWordTiming(result: LyricsResult): boolean {
-  if (result.hasWordSync) return true;
-  return (
-    Array.isArray(result.parsedLines) &&
-    result.parsedLines.some((line) => !!line.words && line.words.length > 0)
-  );
+  if (Array.isArray(result.parsedLines) && result.parsedLines.length > 0) {
+    return linesHaveWordTiming(result.parsedLines);
+  }
+  return !!result.hasWordSync;
 }
 
 /**

@@ -185,19 +185,48 @@ export function recordTrackToHistory(track: Track | QueueTrack | null | undefine
  * Gerçek dinleme geçmişine göre önceki parçaya döner ("Previous" butonu).
  * - Eğer parça 3 saniyeden fazla çalmışsa başa sarar (Spotify standardı).
  * - Dinleme geçmişinde parça varsa en son dinlenene geri döner.
- * - Geçmiş boşsa başa sarar (sıradaki alakasız bir parçaya atlamaz).
+ * - Geçmiş boşsa önceki kuyruk parçasına gider; o da yoksa başa sarar.
+ *
+ * `restartCurrent: false` → konumdan bağımsız olarak **her zaman** önceki
+ * parçaya geçer. Mini oynatıcıdaki geri kaydırma bunu kullanır: kullanıcı
+ * kaydırarak "önceki parça" istediğinde parçanın 3 saniyeden fazla çalmış
+ * olması onu başa sarmamalı.
  */
-export async function skipToPreviousTrack(): Promise<void> {
+export async function skipToPreviousTrack(
+  options: { restartCurrent?: boolean } = {}
+): Promise<void> {
+  const restartCurrent = options.restartCurrent !== false;
   try {
-    const { position } = await TrackPlayer.getProgress();
-    if (position > 3) {
-      await TrackPlayer.seekTo(0);
-      return;
+    if (restartCurrent) {
+      const { position } = await TrackPlayer.getProgress();
+      if (position > 3) {
+        await TrackPlayer.seekTo(0);
+        return;
+      }
     }
 
     const playedHistory = useStore.getState().playedHistory;
     if (playedHistory.length === 0) {
-      await TrackPlayer.seekTo(0);
+      // Geçmiş yok: kuyruk sırasına göre bir önceki parçaya geç. (Eskiden
+      // burada her zaman başa sarılıyordu; mini oynatıcıda "geri" hiçbir
+      // zaman önceki parçaya gitmiyordu.)
+      const queue = await TrackPlayer.getQueue();
+      const rawIndex = await TrackPlayer.getActiveTrackIndex().catch(() => null);
+      const activeIndex = typeof rawIndex === 'number' && rawIndex >= 0 ? rawIndex : 0;
+      const repeatMode = useStore.getState().repeatMode;
+      let prevIndex = activeIndex - 1;
+      if (prevIndex < 0 && repeatMode === RepeatMode.Queue && queue.length > 0) {
+        prevIndex = queue.length - 1;
+      }
+      if (prevIndex >= 0 && prevIndex < queue.length) {
+        await TrackPlayer.skip(prevIndex);
+        await TrackPlayer.play();
+        await persistQueue();
+        return;
+      }
+      if (restartCurrent) {
+        await TrackPlayer.seekTo(0);
+      }
       return;
     }
 
