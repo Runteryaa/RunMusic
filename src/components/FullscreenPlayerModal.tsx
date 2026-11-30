@@ -4971,7 +4971,7 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                     delayLongPress={300}
                     disabled={!playlistTrackId}
                     hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
-                    accessibilityLabel={t('playlists.quick_add')}
+                    accessibilityLabel={t('playlists.quick_add_generic')}
                     style={[
                       styles.artworkQuickAdd,
                       {

@@ -18,9 +18,9 @@ import { FlashList } from '@shopify/flash-list';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import * as FileSystem from 'expo-file-system';
 import TrackPlayer, { useActiveTrack } from 'react-native-track-player';
-import { Swipeable } from 'react-native-gesture-handler';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SwipeActionRow } from '../components/SwipeActionRow';
 import { useStore } from '../store/useStore';
 import { useDownloadStore } from '../store/useDownloadStore';
 import { usePlayerUIStore } from '../store/usePlayerUIStore';
@@ -1115,28 +1115,27 @@ export default function LibraryScreen() {
   };
 
   /**
-   * Kütüphane satırını sağdan sola kaydırmanın iki aşaması.
+   * Sağdan sola kaydırmanın **ilk bölgesi**: parçayı en son kullanılan
+   * (en son eklenen/güncellenen) çalma listesine doğrudan ekler.
    *
-   * 1. Aşama: parça en son kullanılan çalma listesinde değilse doğrudan oraya
-   *    eklenir (seçici açılmadan hızlı ekleme).
-   * 2. Aşama: parça zaten o listedeyse aynı kaydırma çalma listesi seçicisini
-   *    açar; böylece başka bir listeye eklemek veya listeden çıkarmak mümkün.
+   * Seçici açılmaz; kullanıcı kaydırmayı sonuna kadar çekerse bunun yerine
+   * liste seçme modalı açılır (bkz. `rightSecondaryAction`).
    */
   const handleSwipeAddToPlaylist = (asset: MediaLibrary.Asset) => {
     try {
       const target = mostRecentPlaylist(useStore.getState().playlists);
-      // Liste yoksa veya parça zaten hedef listedeyse seçiciyi aç.
-      if (!target || target.trackIds.includes(asset.id)) {
+      // Hiç liste yoksa (beklenmez; "Beğenilenler" her zaman var) seçici açılır.
+      if (!target) {
         setPlaylistTarget(asset);
         return;
       }
       const added = addTracksToPlaylist(target.id, [asset.id]);
-      if (added === 0) {
-        setPlaylistTarget(asset);
-        return;
-      }
       const title =
         getTrackDisplayInfo(asset).title || metadataMap[asset.id]?.title || asset.filename;
+      if (added === 0) {
+        showToast(t('playlists.already_added'));
+        return;
+      }
       showToast(`"${title}" → ${target.name}`);
     } catch (e) {
       console.warn('Failed to add track to playlist by swipe', e);
@@ -1234,55 +1233,29 @@ export default function LibraryScreen() {
       activeTrack && (activeTrack.id === asset.id || activeTrack.url === asset.uri);
     const isSelected = selectedIds.includes(asset.id);
 
-    const renderLeftActions = () => (
-      <View style={[styles.swipeLeftActionBox, { backgroundColor: theme.primary }]}>
-        <Ionicons name="list" size={20} color="#ffffff" style={{ marginRight: 6 }} />
-        <Text style={styles.swipeLeftActionText}>{t('library.add_to_queue')}</Text>
-      </View>
-    );
-
     const recentPlaylist = mostRecentPlaylist(playlists);
     const inRecentPlaylist = !!recentPlaylist && recentPlaylist.trackIds.includes(asset.id);
 
-    const renderRightActions = () => (
-      <View style={[styles.swipeRightActionBox, { backgroundColor: theme.primary }]}>
-        <Ionicons
-          name={inRecentPlaylist ? 'albums-outline' : 'add-circle-outline'}
-          size={20}
-          color="#ffffff"
-          style={{ marginRight: 6 }}
-        />
-        <View style={styles.swipeRightActionTextWrap}>
-          <Text style={styles.swipeRightActionText}>
-            {inRecentPlaylist ? t('playlists.add_to_playlist') : t('playlists.quick_add')}
-          </Text>
-          <Text style={styles.swipeRightActionSub} numberOfLines={1}>
-            {recentPlaylist ? recentPlaylist.name : t('playlists.empty_title')}
-          </Text>
-        </View>
-      </View>
-    );
-
     return (
       <View key={`track-row-${asset.id}`}>
-        <Swipeable
+        <SwipeActionRow
           enabled={!isSelectionMode}
-          renderLeftActions={renderLeftActions}
-          renderRightActions={renderRightActions}
-          friction={1}
-          leftThreshold={130}
-          rightThreshold={130}
-          overshootLeft={false}
-          overshootRight={false}
-          activeOffsetX={[-20, 20]}
-          failOffsetY={[-15, 15]}
-          onSwipeableOpen={(direction, swipeable) => {
-            swipeable?.close?.();
-            if (direction === 'left') {
-              handleAddToQueue(asset);
-            } else if (direction === 'right') {
-              handleSwipeAddToPlaylist(asset);
-            }
+          accentColor={theme.primary}
+          leftAction={{
+            icon: 'list',
+            label: t('library.add_to_queue'),
+            onPress: () => handleAddToQueue(asset),
+          }}
+          rightPrimaryAction={{
+            icon: inRecentPlaylist ? 'albums-outline' : 'add-circle-outline',
+            label: t('playlists.quick_add'),
+            sublabel: recentPlaylist ? recentPlaylist.name : t('playlists.empty_title'),
+            onPress: () => handleSwipeAddToPlaylist(asset),
+          }}
+          rightSecondaryAction={{
+            icon: 'list-circle-outline',
+            label: t('playlists.pick_title'),
+            onPress: () => setPlaylistTarget(asset),
           }}>
           <View
             style={[
@@ -1369,7 +1342,7 @@ export default function LibraryScreen() {
               </TouchableOpacity>
             ) : null}
           </View>
-        </Swipeable>
+        </SwipeActionRow>
         {/* Her 15 şarkıda bir araya zararsız banner reklam (son şarkı hariç) */}
         {(index + 1) % 15 === 0 && index !== displayedList.length - 1 ? (
           <AdBanner style={{ marginVertical: 6 }} />
@@ -1383,27 +1356,14 @@ export default function LibraryScreen() {
       (activeTrack && activeTrack.id === item.id) ||
       (player.activeTrack && player.activeTrack.id === item.id);
 
-    const renderLeftActions = () => (
-      <View style={[styles.swipeLeftActionBox, { backgroundColor: theme.primary }]}>
-        <Ionicons name="list" size={20} color="#ffffff" style={{ marginRight: 6 }} />
-        <Text style={styles.swipeLeftActionText}>{t('library.add_to_queue')}</Text>
-      </View>
-    );
-
     return (
       <View key={`remote-row-${item.id}`}>
-        <Swipeable
-          renderLeftActions={renderLeftActions}
-          friction={1}
-          leftThreshold={130}
-          overshootLeft={false}
-          activeOffsetX={[-20, 20]}
-          failOffsetY={[-15, 15]}
-          onSwipeableOpen={(direction, swipeable) => {
-            swipeable?.close?.();
-            if (direction === 'left') {
-              handleRemoteAddToQueue(item);
-            }
+        <SwipeActionRow
+          accentColor={theme.primary}
+          leftAction={{
+            icon: 'list',
+            label: t('library.add_to_queue'),
+            onPress: () => handleRemoteAddToQueue(item),
           }}>
           <View
             style={[
@@ -1455,7 +1415,7 @@ export default function LibraryScreen() {
               </View>
             </TouchableOpacity>
           </View>
-        </Swipeable>
+        </SwipeActionRow>
         {(index + 1) % 15 === 0 && index !== remoteDisplayedList.length - 1 ? (
           <AdBanner style={{ marginVertical: 6 }} />
         ) : null}
@@ -2292,44 +2252,6 @@ const styles = StyleSheet.create({
   },
   trackMoreBtn: {
     padding: 8,
-  },
-  swipeLeftActionBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#27272a',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-    borderRadius: 14,
-    marginBottom: 8,
-    marginRight: 6,
-  },
-  swipeLeftActionText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  swipeRightActionBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 18,
-    borderRadius: 14,
-    marginBottom: 8,
-    marginLeft: 6,
-  },
-  swipeRightActionTextWrap: {
-    maxWidth: 160,
-  },
-  swipeRightActionText: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  swipeRightActionSub: {
-    color: 'rgba(255, 255, 255, 0.82)',
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 1,
   },
   centerBox: {
     alignItems: 'center',
