@@ -4955,41 +4955,6 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                     iconSize={84}
                   />
                 </TouchableOpacity>
-
-                {/*
-                  Hızlı çalma listesi düğmesi: kapağın köşesine taşmadan,
-                  içeride güvenli bir boşlukla durur. Panel (sözler/kuyruk)
-                  açıldığında kapak küçüldüğü için bu düğme de kaybolur.
-                  Tek liste varsa kalp (doğrudan "Beğenilenler"), birden fazla
-                  liste varsa "+" (seçim modali) gösterilir.
-                */}
-                {!player.isRemote && (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={handleQuickAddToPlaylist}
-                    onLongPress={() => setIsAddToPlaylistOpen(true)}
-                    delayLongPress={300}
-                    disabled={!playlistTrackId}
-                    hitSlop={{ top: 8, left: 8, right: 8, bottom: 8 }}
-                    accessibilityLabel={t('playlists.quick_add_generic')}
-                    style={[
-                      styles.artworkQuickAdd,
-                      {
-                        backgroundColor: isTrackInPlaylist
-                          ? theme.primary
-                          : 'rgba(82, 82, 91, 0.92)',
-                        borderColor: isTrackInPlaylist
-                          ? theme.primary
-                          : 'rgba(255, 255, 255, 0.38)',
-                      },
-                    ]}>
-                    <Ionicons
-                      name={singlePlaylist ? (isTrackLiked ? 'heart' : 'heart-outline') : 'add'}
-                      size={singlePlaylist ? 20 : 22}
-                      color={isTrackInPlaylist ? '#000000' : '#ffffff'}
-                    />
-                  </TouchableOpacity>
-                )}
               </View>
             </Animated.View>
 
@@ -5903,6 +5868,44 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
                   />
                 </TouchableOpacity>
               </Animated.View>
+
+              {/*
+                Hızlı çalma listesi düğmesi: mini kapağın YERLEŞİM YUVASINDA
+                durur (başlığın hemen sağı). Yalnızca hiçbir panel açık
+                değilken, yani mini kapak orada görünmüyorken gösterilir.
+                Sözler/kuyruk/uyku/bağlantı açılınca mini kapak bu yuvaya
+                süzülüp düğmenin üstüne gelir; düğme de kaybolur.
+              */}
+              {!player.isRemote &&
+                !isLyricsMode &&
+                !isQueueMode &&
+                !isSleepTimerMode &&
+                !isConnectMode && (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={handleQuickAddToPlaylist}
+                    onLongPress={() => setIsAddToPlaylistOpen(true)}
+                    delayLongPress={300}
+                    disabled={!playlistTrackId}
+                    accessibilityLabel={t('playlists.quick_add_generic')}
+                    style={[
+                      styles.miniSlotQuickAdd,
+                      {
+                        backgroundColor: isTrackInPlaylist
+                          ? theme.primary
+                          : 'rgba(255, 255, 255, 0.08)',
+                        borderColor: isTrackInPlaylist
+                          ? theme.primary
+                          : 'rgba(255, 255, 255, 0.16)',
+                      },
+                    ]}>
+                    <Ionicons
+                      name={singlePlaylist ? (isTrackLiked ? 'heart' : 'heart-outline') : 'add'}
+                      size={singlePlaylist ? 24 : 26}
+                      color={isTrackInPlaylist ? '#000000' : '#ffffff'}
+                    />
+                  </TouchableOpacity>
+                )}
             </View>
           </Animated.View>
 
@@ -7128,21 +7131,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
   },
-  artworkQuickAdd: {
+  miniSlotQuickAdd: {
     position: 'absolute',
-    right: 12,
-    bottom: 12,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    elevation: 10,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.5,
-    shadowRadius: 6,
   },
   scrubberBox: {
     marginBottom: 6,
