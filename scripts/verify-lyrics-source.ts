@@ -19,6 +19,8 @@ import {
   splitBackgroundVocals,
   isGeniusSectionHeader,
   getGeniusSectionLabel,
+  lyricsResultQualityRank,
+  shouldUpgradeLyrics,
 } from '../src/services/lyricsService';
 import { clearLrcRedCache } from '../src/services/lrcRed';
 
@@ -375,6 +377,154 @@ async function main(): Promise<void> {
     const res = await fetchLyricsOnline('Song', 'Artist', undefined, 200);
     check('düz sözlerde sonuç Genius kaynaklı', res?.source === 'genius', String(res?.source));
     check('zamanlama yok', !res?.syncedLyrics && (res?.parsedLines.length ?? 0) === 0);
+  }
+
+  section('13) Aynı adlı ama farklı süreli kayıt (yabancı şarkı) elenir');
+
+  {
+    // Sanatçı bilgisi yokken süre tek ayırt edici sinyaldir: hece senkronlu
+    // yabancı kayıt, doğru (satır senkronlu) kaydın önüne geçmemeli.
+    const foreignWordHit = {
+      isrc: 'USFOR1234567',
+      title: 'Song',
+      artist: 'Other Artist',
+      album: 'Foreign Album',
+      duration: 260,
+    };
+    const lrcLineHit = {
+      isrc: 'USLINE123456',
+      title: 'Song',
+      artist: 'Nobody',
+      album: 'Album',
+      duration: 200,
+    };
+
+    reset({ lrc: [foreignWordHit, lrcLineHit] });
+    const res = await fetchLyricsOnline('Song', '', undefined, 200);
+    check('doğru süreli kayıt seçildi', res?.id === `lrc-red-${lrcLineHit.isrc}`, String(res?.id));
+    check(
+      'yabancı kaydın belgesi indirilmedi',
+      ttmlDownloads().every((u) => !u.includes(foreignWordHit.isrc)),
+      calls.join(' | ')
+    );
+
+    // LRCLIB tarafı: hece senkronu, doğru kaydın önüne geçmemeli.
+    const foreignLrclibWord = {
+      id: 21,
+      trackName: 'Song',
+      artistName: 'Other Artist',
+      albumName: 'Foreign Album',
+      duration: 260,
+      syncedLyrics: '[00:01.00] foreign words',
+      plainLyrics: 'foreign words',
+      lyricsfile: null,
+      hasWordSync: true,
+    };
+    const correctLrclibLine = {
+      id: 22,
+      trackName: 'Song',
+      artistName: 'Nobody',
+      albumName: 'Album',
+      duration: 200,
+      syncedLyrics: '[00:01.00] correct words',
+      plainLyrics: 'correct words',
+      lyricsfile: null,
+      hasWordSync: false,
+    };
+
+    reset({ lrclib: [foreignLrclibWord, correctLrclibLine] });
+    const lrclibRes = await fetchLyricsOnline('Song', '', undefined, 200);
+    check(
+      'LRCLIB doğru kaydı seçti',
+      lrclibRes?.id === `lrclib-${correctLrclibLine.id}`,
+      String(lrclibRes?.id)
+    );
+    check('doğru sözler geldi', lrclibRes?.syncedLyrics === correctLrclibLine.syncedLyrics);
+  }
+
+  section('14) Süre bilgisi yokken eski davranış korunur');
+
+  {
+    reset({ lrc: [lrcStudioHit] });
+    const res = await fetchLyricsOnline('Song', '', undefined, undefined);
+    check('süre yoksa en iyi ad eşleşmesi kullanılır', res?.id === `lrc-red-${STUDIO_ISRC}`, String(res?.id));
+  }
+
+  section('15) Alaka, senkron kademesinden önce gelir');
+
+  {
+    /*
+     * Aynı şarkının farklı bir sürümü (remix) hece senkronlu olsa bile, doğru
+     * kaydın satır senkronlu sözü tercih edilir. Kullanıcı hatası: aynı adlı
+     * yabancı şarkının hece senkronlu sözü doğru şarkının önüne geçiyordu;
+     * elle aramada ise sağlayıcının alaka sırası göründüğü için doğru sonuç
+     * ilk sırada çıkıyordu.
+     */
+    const remixWordHit = {
+      isrc: 'USREM1234567',
+      title: 'Song (Remix)',
+      artist: 'Artist',
+      album: 'Remix Album',
+      duration: 201,
+    };
+    reset({ lrc: [remixWordHit], lrclib: [lrclibHit] });
+    const res = await fetchLyricsOnline('Song', 'Artist', undefined, 200);
+    check('doğru kayıt (LRCLIB) seçildi', res?.source === 'lrclib', String(res?.source));
+    check(
+      'alakasız remix sürümü yazılmadı',
+      res?.trackName === 'Song',
+      String(res?.trackName)
+    );
+  }
+
+  section('16) Önbellekteki yanlış eşleşme aynı kademede düzeltilir');
+
+  {
+    const wrong: any = {
+      id: 'lrc-red-USWRONG12345',
+      trackName: 'Song',
+      artistName: 'Some Other Band',
+      syncedLyrics: null,
+      plainLyrics: null,
+      ttml: '<tt/>',
+      hasWordSync: false,
+      parsedLines: [{ time: 1, text: 'wrong' }],
+      source: 'lrc.red',
+    };
+    const right: any = {
+      id: 'lrclib-77',
+      trackName: 'Song',
+      artistName: 'Artist',
+      syncedLyrics: '[00:01.00] right',
+      plainLyrics: 'right',
+      hasWordSync: false,
+      parsedLines: [{ time: 1, text: 'right' }],
+      source: 'lrclib',
+    };
+    const expected = { title: 'Song', artist: 'Artist' };
+
+    // Mevcut kayıt (yanlış eşleşme) daha üst kademede; yine de alaka kazanır.
+    check(
+      'mevcut kayıt daha üst kademede',
+      lyricsResultQualityRank(wrong) < lyricsResultQualityRank(right),
+      `${lyricsResultQualityRank(wrong)} vs ${lyricsResultQualityRank(right)}`
+    );
+    check(
+      'alakalı sonuç önbelleği ezebiliyor',
+      shouldUpgradeLyrics(wrong, right, false, expected) === true
+    );
+    check(
+      'eşit alakada gereksiz yazma yok',
+      shouldUpgradeLyrics(right, right, false, expected) === false
+    );
+    check(
+      'kullanıcı seçimi asla ezilmez',
+      shouldUpgradeLyrics({ ...wrong, isUserSelected: true }, right, false, expected) === false
+    );
+    check(
+      'alakasız sonuç alakalıyı ezmez',
+      shouldUpgradeLyrics(right, wrong, false, expected) === false
+    );
   }
 
   // ───────────────────────────────────────────────────────────────────────────

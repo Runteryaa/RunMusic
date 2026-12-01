@@ -12,6 +12,8 @@
  * ortak sanatçı ve ±3 sn süre toleransı.
  */
 
+import { durationSimilarity } from './lyricsMatch';
+
 export interface LrcRedHit {
   isrc: string;
   title: string;
@@ -48,7 +50,6 @@ const SEARCH_URL = 'https://lrc.red/search.json';
 const DOCUMENT_URL = 'https://lrc.red/s';
 const REQUEST_TIMEOUT_MS = 6000;
 const INFO_TIMEOUT_MS = 4000;
-const DURATION_TOLERANCE_SECONDS = 3;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 24;
 const INFO_CACHE_MAX_ENTRIES = 64;
@@ -153,6 +154,26 @@ function versionMatch(a: string, b: string): number {
   return 1;
 }
 
+/**
+ * Aday başlığı, aranan parçada OLMAYAN bir sürüm belirteci taşıyor mu?
+ *
+ * "Song (Remix)" adayı, yereldeki düz "Song" için başka bir kayıttır; hece
+ * senkronlu olması onu doğru yapmaz. Ters yön güvenlidir: yerel kayıt canlı
+ * bir kayıtsa (yerelde belirteç var, adayda yok) aday yine değerlendirilir.
+ */
+export function hasUnrequestedVersion(
+  candidateTitle?: string | null,
+  expectedTitle?: string | null
+): boolean {
+  const candidate = versionTokens(candidateTitle);
+  if (candidate.size === 0) return false;
+  const expected = versionTokens(expectedTitle);
+  for (const token of candidate) {
+    if (!expected.has(token)) return true;
+  }
+  return false;
+}
+
 const CONNECTOR_WORDS = new Set(['feat', 'ft', 'and', 'the', 'x', 'vs']);
 
 function artistOverlap(a: string, b: string): number {
@@ -184,30 +205,17 @@ export function scoreLrcRedHit(
   const titleSim = similarity(hitTitle, expectedTitle);
   const artistSim = artist ? artistOverlap(hit.artist, artist) : 0.8;
   const versions = versionMatch(hit.title, title);
-
-  let durationSim = 0.8;
-  if (
-    typeof duration === 'number' &&
-    duration > 0 &&
-    typeof hit.duration === 'number' &&
-    hit.duration > 0
-  ) {
-    const delta = Math.abs(hit.duration - duration);
-    durationSim = delta <= DURATION_TOLERANCE_SECONDS ? 1 : Math.max(0, 1 - delta / 30);
-  }
+  const durationSim = durationSimilarity(duration, hit.duration);
 
   let score = artistSim * 0.55 + titleSim * 0.35 + versions * 0.05 + durationSim * 0.05;
 
-  // Süre belirgin biçimde uyuşmuyorsa kayıt büyük olasılıkla başka bir sürüm.
-  if (
-    typeof duration === 'number' &&
-    duration > 0 &&
-    typeof hit.duration === 'number' &&
-    hit.duration > 0 &&
-    Math.abs(hit.duration - duration) > DURATION_TOLERANCE_SECONDS
-  ) {
-    score *= 0.7;
-  }
+  /*
+   * Süre belirgin biçimde uyuşmuyorsa kayıt büyük olasılıkla başka bir sürüm.
+   * Aynı adlı yabancı şarkıların tipik işareti budur; puan yalnızca
+   * düşürülmekle kalınmıyor, `lyricsService` bu adayı tümüyle eliyor
+   * (`isDurationMismatch`). Buradaki ceza ise sıralamayı bozuyor.
+   */
+  if (durationSim === 0) score *= 0.4;
 
   // Birebir başlık + tam sanatçı eşleşmesi her zaman en güçlü sinyaldir.
   if (normalize(hitTitle) === normalize(expectedTitle) && artistSim >= 1) {

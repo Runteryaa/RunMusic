@@ -24,6 +24,21 @@ import {
   playlistTrackCount,
   type Playlist,
 } from '../services/playlists';
+import { useSmartPlaylists } from '../hooks/useSmartPlaylists';
+import type { SmartPlaylist, SmartPlaylistKind } from '../services/smartPlaylists';
+
+/** Otomatik liste kartlarının görsel kimliği (başlık metinleri i18n'den). */
+const SMART_ICONS: Record<SmartPlaylistKind, keyof typeof Ionicons.glyphMap> = {
+  'top-tracks': 'trending-up',
+  'top-artists': 'people',
+  discover: 'sparkles',
+};
+
+const SMART_COLORS: Record<SmartPlaylistKind, string> = {
+  'top-tracks': '#f97316',
+  'top-artists': '#8b5cf6',
+  discover: '#10b981',
+};
 
 export default function PlaylistsScreen() {
   const router = useRouter();
@@ -34,6 +49,8 @@ export default function PlaylistsScreen() {
   const createPlaylist = useStore((state) => state.createPlaylist);
   const renamePlaylist = useStore((state) => state.renamePlaylist);
   const deletePlaylist = useStore((state) => state.deletePlaylist);
+  /** Otomatik listeler kalıcı kayda yazılmaz; her açılışta yeniden üretilir. */
+  const { playlists: smartPlaylists } = useSmartPlaylists();
 
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
   const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null);
@@ -160,24 +177,119 @@ export default function PlaylistsScreen() {
     [openPlaylistMenu, router, t, theme.border]
   );
 
+  /** Otomatik listelerin başlık/açıklaması (metin i18n'den gelir). */
+  const smartPlaylistText = useCallback(
+    (kind: SmartPlaylistKind): { title: string; desc: string } => {
+      switch (kind) {
+        case 'top-tracks':
+          return {
+            title: t('playlists.smart_top_tracks'),
+            desc: t('playlists.smart_top_tracks_desc'),
+          };
+        case 'top-artists':
+          return {
+            title: t('playlists.smart_top_artists'),
+            desc: t('playlists.smart_top_artists_desc'),
+          };
+        default:
+          return {
+            title: t('playlists.smart_discover'),
+            desc: t('playlists.smart_discover_desc'),
+          };
+      }
+    },
+    [t]
+  );
+
+  const renderSmartItem = useCallback(
+    (item: SmartPlaylist) => {
+      const text = smartPlaylistText(item.kind);
+      const color = SMART_COLORS[item.kind];
+      return (
+        <TouchableOpacity
+          key={`smart-${item.id}`}
+          style={[styles.card, { borderColor: theme.border }]}
+          onPress={() =>
+            router.push({ pathname: '/playlist', params: { id: item.id } })
+          }
+          accessibilityLabel={text.title}>
+          <PlaylistCover trackIds={item.trackIds} size={64} />
+          <View style={styles.cardTextBox}>
+            <View style={styles.cardTitleRow}>
+              <Ionicons
+                name={SMART_ICONS[item.kind]}
+                size={13}
+                color={color}
+                style={styles.cardTitleHeart}
+              />
+              <Text style={styles.cardTitle} numberOfLines={1}>
+                {text.title}
+              </Text>
+            </View>
+            <Text style={styles.cardSubtitle}>
+              {t('playlists.song_count', { count: String(item.trackIds.length) })}
+            </Text>
+          </View>
+          <View style={[styles.autoBadge, { backgroundColor: `${color}22` }]}>
+            <Text style={[styles.autoBadgeText, { color }]}>
+              {t('playlists.smart_badge')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#52525b" />
+        </TouchableOpacity>
+      );
+    },
+    [router, smartPlaylistText, t, theme.border]
+  );
+
   const listHeader = useMemo(
     () => (
-      <View style={styles.header}>
-        <View style={styles.headerTextBox}>
-          <Text style={styles.headerTitle}>{t('playlists.title')}</Text>
-          <Text style={styles.headerSubtitle}>
-            {t('playlists.playlist_count', { count: String(playlists.length) })}
-          </Text>
+      <View>
+        <View style={styles.header}>
+          <View style={styles.headerTextBox}>
+            <Text style={styles.headerTitle}>{t('playlists.title')}</Text>
+            <Text style={styles.headerSubtitle}>
+              {t('playlists.playlist_count', { count: String(playlists.length) })}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.headerAddButton, { backgroundColor: theme.primary }]}
+            onPress={openCreate}
+            accessibilityLabel={t('playlists.create')}>
+            <Ionicons name="add" size={22} color="#000000" />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={[styles.headerAddButton, { backgroundColor: theme.primary }]}
-          onPress={openCreate}
-          accessibilityLabel={t('playlists.create')}>
-          <Ionicons name="add" size={22} color="#000000" />
-        </TouchableOpacity>
+
+        {/*
+          Otomatik listeler kullanıcı listelerinden AYRI tutulur: kalıcı
+          `playlists` dizisine yazılmazlar, bu yüzden "ekle" seçicisinde ve kalp
+          düğmesinde görünmezler ve silinemezler.
+        */}
+        {smartPlaylists.length > 0 ? (
+          <View style={styles.smartSection}>
+            <View style={styles.sectionHeaderRow}>
+              <Ionicons name="sparkles-outline" size={14} color={theme.primary} />
+              <Text style={styles.sectionTitle}>{t('playlists.smart_section')}</Text>
+            </View>
+            {smartPlaylists.map(renderSmartItem)}
+          </View>
+        ) : null}
+
+        {playlists.length > 0 ? (
+          <Text style={[styles.sectionTitle, styles.sectionTitleSpaced]}>
+            {t('playlists.my_playlists')}
+          </Text>
+        ) : null}
       </View>
     ),
-    [openCreate, playlists.length, t, theme.primary]
+    [
+      openCreate,
+      playlists.length,
+      renderSmartItem,
+      smartPlaylists,
+      t,
+      theme.primary,
+    ]
   );
 
   const listEmpty = useMemo(
@@ -206,7 +318,7 @@ export default function PlaylistsScreen() {
         keyExtractor={(item) => `playlist-${item.id}`}
         renderItem={renderItem}
         ListHeaderComponent={listHeader}
-        ListEmptyComponent={listEmpty}
+        ListEmptyComponent={smartPlaylists.length > 0 ? null : listEmpty}
         contentContainerStyle={{
           paddingTop: insets.top + 8,
           paddingBottom: Math.max(insets.bottom, 16) + 110,
@@ -300,6 +412,39 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  smartSection: {
+    paddingBottom: 6,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 20,
+    paddingBottom: 10,
+  },
+  sectionTitle: {
+    color: '#a1a1aa',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  sectionTitleSpaced: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
+  autoBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    marginRight: 6,
+  },
+  autoBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
   card: {
     flexDirection: 'row',

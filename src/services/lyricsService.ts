@@ -3,6 +3,7 @@ import {
   fetchLrcRedInfo,
   fetchLrcRedPlainLyrics,
   fetchLrcRedTtml,
+  hasUnrequestedVersion,
   scoreLrcRedHit,
   searchLrcRed,
   type LrcRedHit,
@@ -16,11 +17,18 @@ import type {
   LyricsSource,
 } from './lyricsTypes';
 import { linesHaveWordTiming } from './lyricsWordTiming';
+import { durationSimilarity, isDurationMismatch } from './lyricsMatch';
 
 export type { LyricLine, LyricWord, LyricsCandidate, LyricsResult, LyricsSource };
 export type { LyricDisplayRow };
 export { parseTtml, buildLyricRows, splitBackgroundVocals, isGeniusSectionHeader, getGeniusSectionLabel } from './lyricsTtml';
-export { searchLrcRed, fetchLrcRedTtml, fetchLrcRedInfo, scoreLrcRedHit } from './lrcRed';
+export {
+  searchLrcRed,
+  fetchLrcRedTtml,
+  fetchLrcRedInfo,
+  scoreLrcRedHit,
+  hasUnrequestedVersion,
+} from './lrcRed';
 export { linesHaveWordTiming, lineHasWordTiming } from './lyricsWordTiming';
 
 /**
@@ -727,29 +735,69 @@ function similarity(a: string, b: string): number {
   return intersection / (setA.size + setB.size - intersection);
 }
 
-function scoreResult(result: any, expectedArtist: string, expectedTrack: string): number {
+function scoreResult(
+  result: any,
+  expectedArtist: string,
+  expectedTrack: string,
+  duration?: number
+): number {
   const artistSim = expectedArtist ? similarity(result.artistName, expectedArtist) : 0.8;
   const trackSim = expectedTrack ? similarity(result.trackName, expectedTrack) : 0.8;
-  const score = expectedArtist ? artistSim * 0.65 + trackSim * 0.35 : trackSim;
+  /*
+   * Süre, aynı adı taşıyan farklı kayıtları ayıran tek nesnel sinyaldir.
+   * Bu yüzden puanlamaya dahil edilir; sanatçı bilinmediğinde ise ağırlığı
+   * artar (başlık tek başına yeterli değil).
+   */
+  const durSim = durationSimilarity(duration, result?.duration);
+  const score = expectedArtist
+    ? artistSim * 0.6 + trackSim * 0.3 + durSim * 0.1
+    : trackSim * 0.8 + durSim * 0.2;
   const hasWord = rawHasWordTiming(result);
   const wordBonus = hasWord ? 0.003 : 0;
   const syncBonus = result.syncedLyrics ? 0.001 : 0;
   return score + wordBonus + syncBonus;
 }
 
-function pickBest(results: any[], expectedArtist: string, expectedTrack: string): any | null {
+function pickBest(
+  results: any[],
+  expectedArtist: string,
+  expectedTrack: string,
+  duration?: number
+): any | null {
   const isWordSync = (r: any) => rawHasWordTiming(r);
 
+  /*
+   * Süresi belirgin biçimde farklı kayıtlar başka bir şarkıdır (ör. aynı adı
+   * taşıyan yabancı bir parça) ve hiç değerlendirilmez. Eskiden yalnızca puanı
+   * düşüyordu; hece senkronlu yanlış kayıt bu yüzden doğru kaydın önüne
+   * geçebiliyordu.
+   */
+  const byDuration = results.filter((r) => !isDurationMismatch(duration, r?.duration));
+  const relevant = byDuration.filter((r) => !hasUnrequestedVersion(r?.trackName, expectedTrack));
+  /*
+   * Sürüm filtresi her adayı eleyebilir (ör. cihazdaki dosya adında sürüm
+   * belirteci yok ama sağlayıcıdaki tüm kayıtlar "… (Remix)"). Hiç aday
+   * bırakmamak sözleri tamamen kaybettirirdi; bu durumda süreye uyan adaylara
+   * geri düşülür.
+   */
+  const pool = relevant.length > 0 ? relevant : byDuration;
+
   if (!expectedArtist && !expectedTrack) {
-    return results.find(isWordSync) || results.find((r) => r.syncedLyrics) || results[0] || null;
+    return pool.find(isWordSync) || pool.find((r) => r.syncedLyrics) || pool[0] || null;
   }
-  const scored = results
-    .map((r) => ({ r, score: scoreResult(r, expectedArtist, expectedTrack) }))
+  const scored = pool
+    .map((r) => ({ r, score: scoreResult(r, expectedArtist, expectedTrack, duration) }))
     .sort((a, b) => b.score - a.score);
 
   if (scored.length === 0 || scored[0].score < 0.1) return null;
-  const threshold = scored[0].score - 0.15;
-  const topTier = scored.filter((s) => s.score >= threshold).map((s) => s.r);
+  /*
+   * Hece senkronu yalnızca en iyi eşleşmeye çok yakın sonuçlar arasında
+   * tercih edilir. Geniş bir pencere (0.15) kullanıldığında, aynı adlı ama
+   * daha kötü eşleşen bir kayıt yalnızca kelime zamanlaması olduğu için
+   * doğru şarkının önüne geçiyordu.
+   */
+  const topScore = scored[0].score;
+  const topTier = scored.filter((s) => s.score >= topScore - 0.03).map((s) => s.r);
   return topTier.find(isWordSync) || topTier.find((r) => r.syncedLyrics) || topTier[0] || null;
 }
 
@@ -793,7 +841,11 @@ export function buildLrclibSearchUrl(params: Record<string, string>): string {
   return `https://lrclib.net/api/search?${query}`;
 }
 
-export async function searchLrclib(title: string, artist = ''): Promise<LyricsResult | null> {
+export async function searchLrclib(
+  title: string,
+  artist = '',
+  duration?: number
+): Promise<LyricsResult | null> {
   try {
     const { expectedArtist, expectedTrack, cleanedFullTitle, dashMatch } = getSearchKeywords(
       title,
@@ -814,7 +866,13 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
         });
         if (getRes.ok) {
           const directData = await getRes.json();
-          if (directData) {
+          /*
+           * Aynı başlık+sanatçının canlı/uzatılmış kaydı `/api/get`ten
+           * dönebilir. Süre belirgin biçimde farklıysa bu birincil sonuç
+           * olarak kullanılmaz; aşağıdaki arama stratejileri (süre ile
+           * puanlanan) devreye girer.
+           */
+          if (directData && !isDurationMismatch(duration, directData.duration)) {
             const hasWord = rawHasWordTiming(directData);
             const parsed = parseAnySyncedLyrics(directData.lyricsfile, directData.syncedLyrics);
             const actuallyHasWords = hasWord || linesHaveWordTiming(parsed);
@@ -921,11 +979,14 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
 
       for (const r of data) {
         if (!allCandidatesMap.has(r.id)) {
-          allCandidatesMap.set(r.id, { r, score: scoreResult(r, expectedArtist, expectedTrack) });
+          allCandidatesMap.set(r.id, {
+            r,
+            score: scoreResult(r, expectedArtist, expectedTrack, duration),
+          });
         }
       }
 
-      const bestLocal = pickBest(data, expectedArtist, expectedTrack);
+      const bestLocal = pickBest(data, expectedArtist, expectedTrack, duration);
       if (bestLocal && (bestLocal.syncedLyrics || bestLocal.lyricsfile)) {
         const sortedCandidates: LyricsCandidate[] = Array.from(allCandidatesMap.values())
           .sort((a, b) => {
@@ -1022,7 +1083,7 @@ export async function searchLrclib(title: string, artist = ''): Promise<LyricsRe
       return null;
     }
 
-    const best = pickBest(allResults, expectedArtist, expectedTrack);
+    const best = pickBest(allResults, expectedArtist, expectedTrack, duration);
     if (best && (best.syncedLyrics || best.lyricsfile || best.plainLyrics)) {
       const parsed = parseAnySyncedLyrics(best.lyricsfile, best.syncedLyrics);
       const actuallyHasWords = !!best.hasWordSync || linesHaveWordTiming(parsed);
@@ -1252,6 +1313,14 @@ const LYRICS_STRONG_MATCH = 0.72;
 const LYRICS_WEAK_MATCH = 0.5;
 /** İki kaynak arasında bu kadar fark varsa daha iyi eşleşen kazanır. */
 const LYRICS_MATCH_MARGIN = 0.18;
+/**
+ * Önbellekteki sözü aynı kademede değiştirmek için gereken alaka farkı.
+ *
+ * Eşik yüksek tutulur: küçük puan oynamaları her açılışta gereksiz ağ isteği
+ * ve söz değişimi üretmesin; yalnızca gerçekten alakasız (aynı adlı yabancı
+ * şarkı) kayıtlar değiştirilsin.
+ */
+const LYRICS_BETTER_MATCH_MARGIN = 0.2;
 
 interface ResolvedLyrics {
   result: LyricsResult;
@@ -1445,30 +1514,70 @@ export function lyricsResultQualityRank(
  * Otomatik aramada gelen sonuç, önbellekteki kaydın yerine yazılmalı mı?
  *
  * - Kullanıcının elle seçtiği söz **asla** ezilmez.
- * - Eşit ya da daha düşük kademedeki sonuç yazılmaz (sağlayıcıların yarış
- *   hâlinde cevap vermesi artık sonucu belirlemiyor; sıra sabit).
+ * - **Alaka önce gelir:** yeni sonuç, mevcut kayda göre belirgin biçimde daha
+ *   iyi eşleşiyorsa (ad + sanatçı) kademeden bağımsız olarak yazılır; tersi
+ *   de geçerlidir. Eskiden yalnızca kademeye bakıldığı için, yanlış eşleşmeyle
+ *   (aynı adlı yabancı şarkı) kaydedilmiş bir söz doğrusu bulunsa bile asla
+ *   değişmiyordu. Doğru düz söz, yanlış senkron sözden iyidir.
+ * - Alaka yakınsa kademe belirler: yalnızca daha üst kademe yazılır.
  */
 export function shouldUpgradeLyrics(
   existing: LyricsResult | null | undefined,
   incoming: LyricsResult,
-  lrclibFirst = false
+  lrclibFirst = false,
+  expected?: { title?: string; artist?: string }
 ): boolean {
   if (!existing) return true;
   if (existing.isUserSelected) return false;
+
+  if (expected?.title) {
+    const incomingScore = scoreLyricsResult(incoming, expected.title, expected.artist ?? '');
+    const existingScore = scoreLyricsResult(existing, expected.title, expected.artist ?? '');
+    if (incomingScore >= existingScore + LYRICS_BETTER_MATCH_MARGIN) return true;
+    if (existingScore >= incomingScore + LYRICS_BETTER_MATCH_MARGIN) return false;
+  }
+
   return (
     lyricsResultQualityRank(incoming, lrclibFirst) <
     lyricsResultQualityRank(existing, lrclibFirst)
   );
 }
 
-/** Kademe sırasına göre en iyi sonucu seçer; eşitlikte puan kazanır. */
+/**
+ * Aday seçimi: ÖNCE eşleşme kalitesi, SONRA senkron kalitesi.
+ *
+ * NEDEN: eskiden yalnızca senkron kademesine bakılıyordu; bu yüzden aynı adı
+ * taşıyan bambaşka bir şarkının hece senkronlu sözü, doğru şarkının satır
+ * senkronlu sözünün önüne geçiyordu. Kullanıcı elle arama yaptığında
+ * sağlayıcının kendi alaka sırası görüldüğü için doğru sonuç ilk sırada
+ * çıkıyordu; otomatik arama ise bu yüzden tutarsızdı.
+ *
+ * Yeni kural: en iyi eşleşmeden belirgin biçimde geride kalan sonuçlar hiç
+ * değerlendirilmez (`LYRICS_SCORE_FLOOR`); kalanlar arasında senkron kademesi
+ * ve puan birlikte karar verir.
+ */
+const LYRICS_SCORE_FLOOR = 0.12;
+
 function pickBestRanked(
   results: ResolvedLyrics[],
   lrclibFirst: boolean
 ): ResolvedLyrics | null {
+  if (results.length === 0) return null;
+
+  const bestScore = results.reduce(
+    (max, candidate) => (candidate.score > max ? candidate.score : max),
+    -Infinity
+  );
+  // Puanı bilinmeyen/çok düşük sonuçlar (ör. yalnızca sağlayıcıdan gelen
+  // düz metin) eşik nedeniyle elenmesin: en az bir aday her zaman kalır.
+  const relevant = results.filter(
+    (candidate) => candidate.score >= bestScore - LYRICS_SCORE_FLOOR
+  );
+  const pool = relevant.length > 0 ? relevant : results;
+
   let best: ResolvedLyrics | null = null;
   let bestRank = Infinity;
-  for (const candidate of results) {
+  for (const candidate of pool) {
     const rank = lyricsQualityRank(candidate.result, lrclibFirst);
     if (rank < bestRank || (rank === bestRank && best !== null && candidate.score > best.score)) {
       best = candidate;
@@ -1511,7 +1620,7 @@ async function fetchByQualityOrder(
 
   const [lrcHits, lrclibRes] = await Promise.all([
     searchLrcRed(title, artist, { duration }).catch(() => [] as LrcRedHit[]),
-    searchLrclib(title, artist).catch(() => null),
+    searchLrclib(title, artist, duration).catch(() => null),
   ]);
 
   const lrclibChoice: ResolvedLyrics | null = lrclibRes
@@ -1524,7 +1633,18 @@ async function fetchByQualityOrder(
     return lrclibChoice;
   }
 
+  /*
+   * Aynı adı taşıyan farklı kayıtları (ör. yabancı bir şarkı) burada eleriz:
+   *   • başlığında yerelde OLMAYAN bir sürüm belirteci (remix/live/acoustic…)
+   *     taşıyan aday başka bir kayıttır; hece senkronlu olması onu doğru yapmaz
+   *     (kullanıcının bildirdiği "alakasız söz" hatası buydu),
+   *   • süresi belirgin biçimde farklı aday başka bir şarkıdır; adı ne kadar
+   *     benzerse benzesin elenir. Eskiden yalnızca puanı düşürülüyordu ve hece
+   *     senkronlu yanlış kayıt doğru şarkının önüne geçebiliyordu.
+   */
   const rankedHits = lrcHits
+    .filter((hit) => !hasUnrequestedVersion(hit.title, title))
+    .filter((hit) => !isDurationMismatch(duration, hit.duration))
     .map((hit) => ({ hit, score: scoreLrcRedHit(hit, title, artist, duration) }))
     .filter((entry) => entry.score >= LYRICS_WEAK_MATCH)
     .sort((a, b) => b.score - a.score)

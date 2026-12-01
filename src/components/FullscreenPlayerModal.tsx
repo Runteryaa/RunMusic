@@ -22,6 +22,7 @@ import {
 import { TouchableOpacity } from './ui/TouchableOpacity';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import TrackPlayer, { RepeatMode, Track } from 'react-native-track-player';
@@ -399,6 +400,15 @@ function smoothstep(value: number): number {
  */
 const LYRIC_LIST_H_PADDING = 6;
 const LYRIC_SELECT_H_PADDING = 8;
+
+/**
+ * Ekranı uyanık tutma etiketi.
+ *
+ * YALNIZCA söz ekranı (lyrics mode) açıkken kullanılır. Tek bir sabit etiket
+ * seçildi: aynı etiketle ikinci kez etkinleştirmek sayaç biriktirmez, böylece
+ * panelin açılıp kapanması "ekran hiç uyumuyor" durumuna yol açmaz.
+ */
+const LYRICS_KEEP_AWAKE_TAG = 'runmusic-lyrics-screen';
 
 function getLyricsSourceLabel(
   lyrics: LyricsResult | null,
@@ -3948,13 +3958,18 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
         });
         /*
          * Önbellekteki kayıt, ilk cevap veren sağlayıcıdan gelmiş olabilir.
-         * Yalnızca daha üst kademe (ör. lrc.red hece senkronu) bir sonuç
-         * mevcut kaydın yerine yazılır; kullanıcı seçimi asla ezilmez.
+         * Kullanıcı seçimi asla ezilmez. **Alaka önce gelir:** yeni sonuç
+         * ad/sanatçı olarak belirgin biçimde daha iyi eşleşiyorsa kademeden
+         * bağımsız yazılır (yanlış eşleşmiş kayıt düzeltilebilsin); alaka
+         * yakınsa yalnızca daha üst kademe kazanır.
          */
         if (
           existing &&
           !force &&
-          !shouldUpgradeLyrics(existing, result, preference === 'lrclib_first')
+          !shouldUpgradeLyrics(existing, result, preference === 'lrclib_first', {
+            title,
+            artist: cleanArtist,
+          })
         ) {
           return;
         }
@@ -4907,6 +4922,22 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
   useEffect(() => {
     isLyricsModeRef.current = isLyricsMode;
   }, [isLyricsMode]);
+
+  /*
+   * Ekranı uyanık tutma YALNIZCA söz ekranı açıkken.
+   *
+   * Kullanıcı sözleri takip ederken ekranın kapanması akışı bozuyordu. Kural
+   * dar tutuluyor: oynatıcı kapalıyken, kapak/kuyruk/uyku zamanlayıcı/bağlantı
+   * panellerinde ve uygulama arka plandayken keep-awake kesinlikle bırakılır.
+   */
+  const shouldKeepAwake = isFullscreenPlayerOpen && isLyricsMode && isAppActive;
+  useEffect(() => {
+    if (!shouldKeepAwake) return;
+    void activateKeepAwakeAsync(LYRICS_KEEP_AWAKE_TAG).catch(() => {});
+    return () => {
+      void deactivateKeepAwake(LYRICS_KEEP_AWAKE_TAG).catch(() => {});
+    };
+  }, [shouldKeepAwake]);
 
   const globalPanResponder = useMemo(
     () => {

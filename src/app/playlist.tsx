@@ -1,5 +1,13 @@
 import { useCallback, useMemo } from 'react';
-import { Alert, BackHandler, StyleSheet, Text, View, type AlertButton } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  BackHandler,
+  StyleSheet,
+  Text,
+  View,
+  type AlertButton,
+} from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,6 +30,11 @@ import { buildQueueTrack } from '../services/trackDisplay';
 import { startPlaybackFromLibrary } from '../services/queueController';
 import { formatToolDuration } from '../services/libraryTools';
 import { consumeBackTarget } from '../services/navHistory';
+import { useSmartPlaylists } from '../hooks/useSmartPlaylists';
+import {
+  isSmartPlaylistId,
+  type SmartPlaylistKind,
+} from '../services/smartPlaylists';
 
 interface PlaylistRow {
   trackId: string;
@@ -40,7 +53,7 @@ export default function PlaylistDetailScreen() {
   const activeTrack = useActiveTrack();
 
   const playlistId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const playlist = useStore((state) =>
+  const storedPlaylist = useStore((state) =>
     state.playlists.find((entry) => entry.id === playlistId)
   );
   const library = useStore((state) => state.library);
@@ -48,6 +61,58 @@ export default function PlaylistDetailScreen() {
   const artworkMap = useStore((state) => state.artworkMap);
   const removeTrackFromPlaylist = useStore((state) => state.removeTrackFromPlaylist);
   const movePlaylistTrack = useStore((state) => state.movePlaylistTrack);
+
+  /**
+   * Otomatik listeler (en çok dinlenenler, sanatçı mixi, hiç dinlemediklerin)
+   * kalıcı kayıtta YOKTUR; içerikleri dinleme verisinden burada üretilir.
+   * Bu yüzden bu ekran onları salt okunur bir "görünüm" olarak çözer.
+   */
+  const isSmartId = isSmartPlaylistId(playlistId);
+  const { playlists: smartPlaylists, isLoading: isSmartLoading } = useSmartPlaylists({
+    enabled: isSmartId,
+  });
+  const smartPlaylist = useMemo(
+    () =>
+      isSmartId
+        ? smartPlaylists.find((entry) => entry.id === playlistId) ?? null
+        : null,
+    [isSmartId, playlistId, smartPlaylists]
+  );
+  const isReadOnly = !!smartPlaylist;
+
+  const smartPlaylistTitle = useCallback(
+    (kind: SmartPlaylistKind): string => {
+      switch (kind) {
+        case 'top-tracks':
+          return t('playlists.smart_top_tracks');
+        case 'top-artists':
+          return t('playlists.smart_top_artists');
+        default:
+          return t('playlists.smart_discover');
+      }
+    },
+    [t]
+  );
+
+  /**
+   * Ekranın geri kalanı tek bir `playlist` şekli bekler. Otomatik listeler
+   * için aynı şekil üretilir; böylece oynatma, satır çizimi ve eksik parça
+   * işaretleme kodu iki kez yazılmaz.
+   */
+  const playlist = useMemo(() => {
+    if (smartPlaylist) {
+      const now = 0;
+      return {
+        id: smartPlaylist.id,
+        name: smartPlaylistTitle(smartPlaylist.kind),
+        trackIds: smartPlaylist.trackIds,
+        createdAt: now,
+        updatedAt: now,
+        isLiked: false,
+      };
+    }
+    return storedPlaylist ?? null;
+  }, [smartPlaylist, smartPlaylistTitle, storedPlaylist]);
 
   /**
    * Yalnızca cihazda bulunan (ve gizlenmemiş) parçalar çalınabilir. Gizlenen
@@ -142,6 +207,8 @@ export default function PlaylistDetailScreen() {
   const handleOpenRowMenu = useCallback(
     (row: PlaylistRow) => {
       if (!playlist) return;
+      // Otomatik listeler salt okunurdur: taşıma/çıkarma işlemi sunulmaz.
+      if (isReadOnly) return;
       const total = playlist.trackIds.length;
       const buttons: AlertButton[] = [];
       if (row.index > 0) {
@@ -164,7 +231,7 @@ export default function PlaylistDetailScreen() {
       buttons.push({ text: t('common.cancel'), style: 'cancel' });
       Alert.alert(t('playlists.track_menu_title'), undefined, buttons);
     },
-    [movePlaylistTrack, playlist, removeTrackFromPlaylist, t]
+    [isReadOnly, movePlaylistTrack, playlist, removeTrackFromPlaylist, t]
   );
 
   const handleBack = useCallback(() => {
@@ -203,7 +270,7 @@ export default function PlaylistDetailScreen() {
         <TouchableOpacity
           style={[styles.row, missing && styles.rowMissing]}
           onPress={() => handlePressRow(item)}
-          onLongPress={() => handleOpenRowMenu(item)}
+          onLongPress={isReadOnly ? undefined : () => handleOpenRowMenu(item)}
           delayLongPress={350}>
           {item.asset ? (
             <TrackArtwork trackId={item.asset.id} size={46} borderRadius={10} />
@@ -233,12 +300,14 @@ export default function PlaylistDetailScreen() {
               {formatToolDuration(item.asset.duration)}
             </Text>
           ) : null}
-          <TouchableOpacity
-            style={styles.rowMenuButton}
-            onPress={() => handleOpenRowMenu(item)}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Ionicons name="ellipsis-vertical" size={18} color="#71717a" />
-          </TouchableOpacity>
+          {isReadOnly ? null : (
+            <TouchableOpacity
+              style={styles.rowMenuButton}
+              onPress={() => handleOpenRowMenu(item)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name="ellipsis-vertical" size={18} color="#71717a" />
+            </TouchableOpacity>
+          )}
         </TouchableOpacity>
       );
     },
@@ -247,6 +316,7 @@ export default function PlaylistDetailScreen() {
       artworkMap,
       handleOpenRowMenu,
       handlePressRow,
+      isReadOnly,
       metadataMap,
       t,
       theme.primary,
@@ -254,6 +324,12 @@ export default function PlaylistDetailScreen() {
   );
 
   if (!playlist) {
+    /*
+     * Otomatik listeler dinleme verisinden üretilir; ilk açılışta sorgu
+     * bitmeden içerik boş olur. Bu kısa sürede "bulunamadı" göstermek yanlış
+     * olurdu, bu yüzden yalnızca otomatik listelerde yükleniyor durumu çizilir.
+     */
+    const isLoadingSmart = isSmartId && isSmartLoading;
     return (
       <View style={[styles.container, { paddingTop: insets.top + 8 }]}>
         <View style={styles.headerBar}>
@@ -261,7 +337,11 @@ export default function PlaylistDetailScreen() {
             <Ionicons name="chevron-back" size={24} color="#ffffff" />
           </TouchableOpacity>
         </View>
-        <Text style={styles.notFoundText}>{t('playlists.not_found')}</Text>
+        {isLoadingSmart ? (
+          <ActivityIndicator style={styles.notFoundText} color={theme.primary} />
+        ) : (
+          <Text style={styles.notFoundText}>{t('playlists.not_found')}</Text>
+        )}
       </View>
     );
   }
@@ -277,6 +357,14 @@ export default function PlaylistDetailScreen() {
           <Text style={styles.likedBadgeText}>{t('playlists.liked_title')}</Text>
         </View>
       ) : null}
+      {isReadOnly ? (
+        <View style={[styles.likedBadge, { backgroundColor: `${theme.primary}1f` }]}>
+          <Ionicons name="sparkles" size={11} color={theme.primary} />
+          <Text style={[styles.likedBadgeText, { color: theme.primary }]}>
+            {t('playlists.smart_badge')}
+          </Text>
+        </View>
+      ) : null}
       <Text style={styles.title} numberOfLines={2}>
         {playlist.name}
       </Text>
@@ -284,6 +372,9 @@ export default function PlaylistDetailScreen() {
         {t('playlists.song_count', { count: String(total) })}
         {missingCount > 0 ? ` · ${t('playlists.missing_count', { count: String(missingCount) })}` : ''}
       </Text>
+      {isReadOnly ? (
+        <Text style={styles.readOnlyHint}>{t('playlists.smart_readonly_hint')}</Text>
+      ) : null}
       <View style={styles.actions}>
         <TouchableOpacity
           style={[
@@ -404,6 +495,14 @@ const styles = StyleSheet.create({
     color: '#a1a1aa',
     fontSize: 13,
     marginTop: 4,
+  },
+  readOnlyHint: {
+    color: '#71717a',
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 24,
+    lineHeight: 16,
   },
   actions: {
     flexDirection: 'row',
