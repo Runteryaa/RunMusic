@@ -81,6 +81,7 @@ import {
   type LyricDisplayRow,
 } from '../services/lyricsService';
 import { cleanArtistName } from '../services/displayNames';
+import { cachedHasWordTiming, fetchLyricsShared } from '../services/lyricsPrefetch';
 import { searchCachedLyricsCandidates } from '../services/lyricsSearch';
 import { saveLastPlayback, updateQueueSnapshotActiveIndex } from '../services/playbackStorage';
 import {
@@ -1908,7 +1909,7 @@ function LyricsPanel({
         </View>
       </View>
 
-      {isLoadingLyrics ? (
+      {isLoadingLyrics && parsedLines.length === 0 && !currentLyrics?.plainLyrics ? (
         <View style={styles.lyricsLoadingCenter}>
           <ActivityIndicator size="large" color={theme.primary} />
           <Text style={styles.lyricsLoadingText}>{t('player.searching_lyrics')}</Text>
@@ -3939,12 +3940,25 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
     setIsLoadingLyrics(true);
     try {
       const preference = useStore.getState().preferences.lyricsSourcePreference;
-      const result = await fetchLyricsOnline(
-        title,
-        cleanArtist,
-        preference,
-        durationForLyrics
-      );
+      /*
+       * Otomatik aramalar tekilleştirilir: parça çalmaya başlarken arka planda
+       * başlatılan istek (bkz. `lyricsPrefetch`) hâlâ sürüyorsa ağa ikinci kez
+       * çıkılmaz, aynı sonuç beklenir. Elle arama (`force`) her zaman yeni bir
+       * istek atar.
+       */
+      const result = force
+        ? await fetchLyricsOnline(title, cleanArtist, preference, durationForLyrics)
+        : await fetchLyricsShared(
+            {
+              id: localActiveTrack.id,
+              url: localActiveTrack.url,
+              title,
+              artist: cleanArtist,
+              rawTitle: localActiveTrack.title,
+              duration: durationForLyrics,
+            },
+            preference
+          );
       // Daha yeni bir arama başladıysa bu (geç kalan) sonucu uygulama.
       if (requestId !== lyricsRequestIdRef.current) return;
       if (result) {
@@ -4029,11 +4043,25 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
         rawTitle: localActiveTrack.title,
       });
 
-      if (!cached && autoFetchLyrics) {
-        // Bu parça için henüz kaydedilmiş bir söz yoksa ilk kez internetten ara ve kaydet
-        loadLyricsForTrack(displayTitle, searchArtist, false);
-      } else if (cached?.candidates && cached.candidates.length > 0) {
+      if (cached?.candidates && cached.candidates.length > 0) {
         setCandidatesList(cached.candidates);
+      }
+
+      /*
+       * Otomatik arama YALNIZCA kayıt yokken değil, kayıt **kelime senkronu
+       * sunmuyorsa** da denenir. Aksi halde daha önce (hatalı hiyerarşiyle)
+       * satır senkronlu kaydedilmiş bir söz, doğru ve hece senkronlu sürüm
+       * bulunsa bile asla yenilenmiyordu. `loadLyricsForTrack` bu denemeyi
+       * oturumda parça başına bir kez yapar ve `shouldUpgradeLyrics` kullanıcı
+       * seçimini / kelime senkronunu asla ezmez.
+       */
+      const cachedWordSync = cachedHasWordTiming(cached);
+
+      if (
+        autoFetchLyrics &&
+        (!cached || (!cachedWordSync && !cached.isUserSelected))
+      ) {
+        loadLyricsForTrack(displayTitle, searchArtist, false);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

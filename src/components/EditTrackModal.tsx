@@ -111,9 +111,12 @@ export function EditTrackModal({
   const [showOnlineResults, setShowOnlineResults] = useState(false);
 
   const lastOpenedTrackIdRef = useRef<string | null>(null);
+  /** Kaydetme, arka plan işleri sürerken yeniden tetiklenmesin. */
+  const savingRef = useRef(false);
 
   useEffect(() => {
     if (visible && track) {
+      savingRef.current = false;
       if (lastOpenedTrackIdRef.current !== track.id) {
         lastOpenedTrackIdRef.current = track.id;
         const stored = metadataMap[track.id] || (track.uri ? metadataMap[track.uri] : undefined);
@@ -305,46 +308,82 @@ export function EditTrackModal({
   };
 
   // 5. Kaydetme
-  const handleSave = async () => {
+  /**
+   * Kaydetme anında kapanır, ağır işler arka planda sürer.
+   *
+   * NEDEN: eskiden kapak indirme (ağ), SQLite geçmişi ve sistem bildirimi
+   * güncellemesi sırayla `await` ediliyordu. Uzak kapak seçildiğinde bu birkaç
+   * saniye sürebiliyor, modal bu süre boyunca donuk kalıyor ve kullanıcı
+   * iptal edemiyordu. Artık metadata **anında** yazılıp modal kapatılır;
+   * kalan işler arka planda tamamlanır ve sonuç geldiğinde metadata güncellenir
+   * (asla eski değere dönülmez: birleştiren `setTrackMetadata` kullanılır).
+   */
+  const handleSave = () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+
     const finalTitle = title.trim() || track.title;
     const finalArtist = artist.trim() || track.artist;
     const finalAlbum = album.trim();
+    const chosenArtwork = artworkUri || undefined;
 
-    // Çevrimiçi seçilen kapak yerel dosyaya indirilir (çevrimdışı/bildirim için).
-    const finalArtwork = artworkUri
-      ? await persistRemoteArtwork(artworkUri, track.id)
-      : undefined;
-
-    const newMetadata: TrackMetadata = {
+    const immediateMetadata: TrackMetadata = {
       title: finalTitle,
       artist: finalArtist,
       album: finalAlbum || undefined,
-      artwork: finalArtwork,
+      artwork: chosenArtwork,
     };
 
-    setTrackMetadata(track.id, newMetadata);
+    // 1) Kullanıcının gördüğü değişiklik anında kaydedilir.
+    setTrackMetadata(track.id, immediateMetadata);
     if (track.uri && track.uri !== track.id) {
-      setTrackMetadata(track.uri, newMetadata);
+      setTrackMetadata(track.uri, immediateMetadata);
     }
 
-    /*
-     * Dinleme geçmişi de yeni metadata'ya taşınır.
-     *
-     * Aksi halde kullanıcı sanatçıyı düzeltse bile istatistiklerde parça eski
-     * (veya boş) sanatçıda kalıyordu. Yer tutucu sanatçı geçmişe yazılmaz;
-     * `null` bırakılır ki "bilinmeyen sanatçı" grubu temiz kalsın.
-     */
-    await updateTrackMetadataInHistory([track.id, track.uri], {
-      title: finalTitle,
-      artist: isPlaceholderArtist(finalArtist) ? null : finalArtist,
-      album: finalAlbum || null,
-      artwork: finalArtwork || null,
-    });
-
-    await syncLivePlayback(track.id, newMetadata);
-
+    // 2) Modal hemen kapanır; bekleme hissi yok.
     onSaved?.();
     onClose();
+
+    // 3) Ağ/SQLite/bildirim işleri arka planda tamamlanır.
+    void (async () => {
+      try {
+        // Çevrimiçi seçilen kapak yerel dosyaya indirilir (çevrimdışı/bildirim
+        // için). İndirme bitince yol güncellenir; başarısız olursa uzak URL kalır.
+        const localArtwork = artworkUri
+          ? await persistRemoteArtwork(artworkUri, track.id)
+          : undefined;
+        const finalArtwork = localArtwork || chosenArtwork;
+        const finalMetadata: TrackMetadata = {
+          ...immediateMetadata,
+          artwork: finalArtwork,
+        };
+
+        if (localArtwork && localArtwork !== chosenArtwork) {
+          setTrackMetadata(track.id, finalMetadata);
+          if (track.uri && track.uri !== track.id) {
+            setTrackMetadata(track.uri, finalMetadata);
+          }
+        }
+
+        /*
+         * Dinleme geçmişi de yeni metadata'ya taşınır.
+         *
+         * Aksi halde kullanıcı sanatçıyı düzeltse bile istatistiklerde parça eski
+         * (veya boş) sanatçıda kalıyordu. Yer tutucu sanatçı geçmişe yazılmaz;
+         * `null` bırakılır ki "bilinmeyen sanatçı" grubu temiz kalsın.
+         */
+        await updateTrackMetadataInHistory([track.id, track.uri], {
+          title: finalTitle,
+          artist: isPlaceholderArtist(finalArtist) ? null : finalArtist,
+          album: finalAlbum || null,
+          artwork: finalArtwork || null,
+        });
+
+        await syncLivePlayback(track.id, finalMetadata);
+      } catch (e) {
+        console.warn('Error saving track metadata', e);
+      }
+    })();
   };
 
   return (

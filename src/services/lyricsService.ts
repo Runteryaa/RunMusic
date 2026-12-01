@@ -841,6 +841,16 @@ export function buildLrclibSearchUrl(params: Record<string, string>): string {
   return `https://lrclib.net/api/search?${query}`;
 }
 
+/**
+ * Otomatik aramada LRCLIB strateji zinciri için üst süre (ms).
+ *
+ * NEDEN: sorgu başlıkları eşleşmediğinde zincir 6 ayrı aramayı sırayla
+ * deniyordu. Yavaş bağlantıda bu, sözlerin 10–15 saniye gecikmesi demekti.
+ * İlk stratejiler zaten en olası sorgular olduğu için süre dolduğunda kalanlar
+ * atlanır; elde edilen adaylar yine puanlanıp kullanılır.
+ */
+const LRCLIB_SEARCH_BUDGET_MS = 4500;
+
 export async function searchLrclib(
   title: string,
   artist = '',
@@ -949,8 +959,10 @@ export async function searchLrclib(
     }
 
     const allCandidatesMap = new Map<number, { r: any; score: number }>();
+    const searchStartedAt = Date.now();
 
     for (const params of strategies) {
+      if (Date.now() - searchStartedAt > LRCLIB_SEARCH_BUDGET_MS) break;
       const searchUrl = buildLrclibSearchUrl(params);
       let res: Response;
       try {
@@ -1321,6 +1333,16 @@ const LYRICS_MATCH_MARGIN = 0.18;
  * şarkı) kayıtlar değiştirilsin.
  */
 const LYRICS_BETTER_MATCH_MARGIN = 0.2;
+/**
+ * Senkron kademesini (kelime ↔ satır ↔ düz) tersine çevirmek için gereken
+ * **uçurum** alaka farkı.
+ *
+ * NEDEN BU KADAR BÜYÜK: kademe hiyerarşisi kullanıcı sözleşmesidir — kelime
+ * senkronu varsa satır senkronu asla tercih edilmez. Alaka yalnızca başka bir
+ * şarkının sözü gibi bariz yanlış eşleşmeleri elemek için devreye girer; 0.2'lik
+ * küçük farklar (sağlayıcıların puan ölçekleri farklı) hiyerarşiyi bozuyordu.
+ */
+const LYRICS_SYNC_OVERRIDE_MARGIN = 0.45;
 
 interface ResolvedLyrics {
   result: LyricsResult;
@@ -1511,15 +1533,32 @@ export function lyricsResultQualityRank(
 }
 
 /**
+ * Senkron kademesi: 0 = kelime (hece) senkronu, 1 = satır senkronu, 2 = düz.
+ *
+ * Hiyerarşinin **tek** kaynağı budur. Kaynak tercihinin (lrc.red ↔ LRCLIB)
+ * yalnızca aynı kademedeki iki sonuç arasında söz hakkı vardır: kelime
+ * senkronlu LRCLIB sonucu, satır senkronlu lrc.red sonucunun gerisinde kalmaz.
+ */
+export function lyricsSyncTierOf(result: LyricsResult | null | undefined): number {
+  if (!result) return 2;
+  if (hasWordTiming(result)) return 0;
+  if (hasTimedLyrics(result)) return 1;
+  return 2;
+}
+
+/**
  * Otomatik aramada gelen sonuç, önbellekteki kaydın yerine yazılmalı mı?
  *
- * - Kullanıcının elle seçtiği söz **asla** ezilmez.
- * - **Alaka önce gelir:** yeni sonuç, mevcut kayda göre belirgin biçimde daha
- *   iyi eşleşiyorsa (ad + sanatçı) kademeden bağımsız olarak yazılır; tersi
- *   de geçerlidir. Eskiden yalnızca kademeye bakıldığı için, yanlış eşleşmeyle
- *   (aynı adlı yabancı şarkı) kaydedilmiş bir söz doğrusu bulunsa bile asla
- *   değişmiyordu. Doğru düz söz, yanlış senkron sözden iyidir.
- * - Alaka yakınsa kademe belirler: yalnızca daha üst kademe yazılır.
+ * Kurallar, önem sırasıyla:
+ * 1. Kullanıcının elle seçtiği söz **asla** ezilmez.
+ * 2. **Senkron kademesi kazanır.** Kelime senkronu > satır senkronu > düz metin.
+ *    Alaka yalnızca *uçurum* kadar kötüyse (başka şarkı) kademeyi çevirebilir;
+ *    küçük puan farkları hiyerarşiyi bozamaz. Bu kural olmadan, önbellekteki
+ *    satır senkronlu kayıt "biraz daha alakalı" göründüğü için kelime senkronlu
+ *    doğru kaydı engelliyordu.
+ * 3. Aynı kademede kaynak tercihi (lrc.red ↔ LRCLIB) geçerlidir; ancak mevcut
+ *    kayıt belirgin biçimde daha alakalıysa (yanlış eşleşme) korunur.
+ * 4. Aynı kademe + aynı sıra: yalnızca belirgin alaka farkı yazmayı tetikler.
  */
 export function shouldUpgradeLyrics(
   existing: LyricsResult | null | undefined,
@@ -1530,50 +1569,67 @@ export function shouldUpgradeLyrics(
   if (!existing) return true;
   if (existing.isUserSelected) return false;
 
-  if (expected?.title) {
-    const incomingScore = scoreLyricsResult(incoming, expected.title, expected.artist ?? '');
-    const existingScore = scoreLyricsResult(existing, expected.title, expected.artist ?? '');
-    if (incomingScore >= existingScore + LYRICS_BETTER_MATCH_MARGIN) return true;
-    if (existingScore >= incomingScore + LYRICS_BETTER_MATCH_MARGIN) return false;
+  const incomingRank = lyricsResultQualityRank(incoming, lrclibFirst);
+  const existingRank = lyricsResultQualityRank(existing, lrclibFirst);
+  const incomingTier = lyricsSyncTierOf(incoming);
+  const existingTier = lyricsSyncTierOf(existing);
+
+  const hasScore = !!expected?.title;
+  const gap = hasScore
+    ? scoreLyricsResult(incoming, expected!.title!, expected?.artist ?? '') -
+      scoreLyricsResult(existing, expected!.title!, expected?.artist ?? '')
+    : 0;
+
+  // (2) Farklı senkron kademesi: kademe belirleyici.
+  if (incomingTier !== existingTier) {
+    if (!hasScore) return incomingTier < existingTier;
+    if (incomingTier < existingTier) {
+      // Daha iyi senkron; yalnızca mevcut kayıt uçurum kadar daha alakalıysa vazgeç.
+      return gap > -LYRICS_SYNC_OVERRIDE_MARGIN;
+    }
+    // Daha kötü senkron; yalnızca uçurum kadar daha alakalıysa kabul et.
+    return gap >= LYRICS_SYNC_OVERRIDE_MARGIN;
   }
 
-  return (
-    lyricsResultQualityRank(incoming, lrclibFirst) <
-    lyricsResultQualityRank(existing, lrclibFirst)
-  );
+  // (3) Aynı kademe, farklı kaynak sırası: tercih geçerli, ama yanlış eşleşme korunmaz.
+  if (incomingRank !== existingRank) {
+    if (hasScore) {
+      if (gap <= -LYRICS_SYNC_OVERRIDE_MARGIN) return false;
+      // Önbellekteki kayıt belirgin biçimde daha alakasızsa (yanlış eşleşme)
+      // kaynak sırası ne olursa olsun doğru sonuç yazılır.
+      if (gap >= LYRICS_BETTER_MATCH_MARGIN) return true;
+    }
+    return incomingRank < existingRank;
+  }
+
+  // (4) Aynı kademe ve sıra: yalnızca belirgin alaka farkı.
+  return hasScore && gap >= LYRICS_BETTER_MATCH_MARGIN;
 }
 
 /**
- * Aday seçimi: ÖNCE eşleşme kalitesi, SONRA senkron kalitesi.
+ * Aday seçimi: senkron kademesi belirleyici, alaka yalnızca ayıklama yapar.
  *
- * NEDEN: eskiden yalnızca senkron kademesine bakılıyordu; bu yüzden aynı adı
- * taşıyan bambaşka bir şarkının hece senkronlu sözü, doğru şarkının satır
- * senkronlu sözünün önüne geçiyordu. Kullanıcı elle arama yaptığında
- * sağlayıcının kendi alaka sırası görüldüğü için doğru sonuç ilk sırada
- * çıkıyordu; otomatik arama ise bu yüzden tutarsızdı.
+ * Eski hata: seçim, en yüksek alaka puanına göre daraltılmış bir havuzda
+ * yapılıyordu. İki sağlayıcının puan ölçekleri farklı olduğu için satır
+ * senkronlu lrc.red sonucu "biraz daha alakalı" görünüp kelime senkronlu
+ * LRCLIB sonucunu havuz dışında bırakabiliyordu. Kullanıcının bildirdiği
+ * "kelime senkronu varken satır senkronu seçiliyor" hatası buydu.
  *
- * Yeni kural: en iyi eşleşmeden belirgin biçimde geride kalan sonuçlar hiç
- * değerlendirilmez (`LYRICS_SCORE_FLOOR`); kalanlar arasında senkron kademesi
- * ve puan birlikte karar verir.
+ * Yeni kural: yalnızca **belirgin biçimde alakasız** (başka şarkı) adaylar
+ * elenir; kalanlar arasında önce kademe (kelime > satır > düz), sonra puan
+ * konuşur. Kademe hiyerarşisi böylece garanti altına alınır.
  */
-const LYRICS_SCORE_FLOOR = 0.12;
-
 function pickBestRanked(
   results: ResolvedLyrics[],
   lrclibFirst: boolean
 ): ResolvedLyrics | null {
   if (results.length === 0) return null;
 
-  const bestScore = results.reduce(
-    (max, candidate) => (candidate.score > max ? candidate.score : max),
-    -Infinity
-  );
-  // Puanı bilinmeyen/çok düşük sonuçlar (ör. yalnızca sağlayıcıdan gelen
-  // düz metin) eşik nedeniyle elenmesin: en az bir aday her zaman kalır.
-  const relevant = results.filter(
-    (candidate) => candidate.score >= bestScore - LYRICS_SCORE_FLOOR
-  );
-  const pool = relevant.length > 0 ? relevant : results;
+  // Zayıf eşleşme eşiğinin altındaki adaylar yalnızca **hiç** makul aday
+  // yoksa değerlendirilir; aksi halde başka bir şarkının kelime senkronu doğru
+  // şarkının satır senkronunun önüne geçebilirdi.
+  const meaningful = results.filter((candidate) => candidate.score >= LYRICS_WEAK_MATCH);
+  const pool = meaningful.length > 0 ? meaningful : results;
 
   let best: ResolvedLyrics | null = null;
   let bestRank = Infinity;

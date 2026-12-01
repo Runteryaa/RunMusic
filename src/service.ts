@@ -17,6 +17,7 @@ import {
   replenishUpcomingQueueIfNeeded,
 } from './services/queueController';
 import { cleanYouTubeTitle, cleanDisplayTitle } from './services/lyricsService';
+import { prefetchLyricsForTrack } from './services/lyricsPrefetch';
 import { t } from './services/i18n';
 import { useStore } from './store/useStore';
 import { useThemeStore } from './store/useThemeStore';
@@ -261,6 +262,22 @@ export default async function playbackService() {
         const isLatestSelection = acceptTrackEvent([trackId, rawId, rawUrl]);
         if (isLatestSelection) {
           useOptimisticPlayerStore.getState().setOptimisticTrack(summary, art);
+          /*
+           * Sözleri önden yükle: kullanıcı söz ekranını açtığında hazır olsun.
+           * Aksi halde arama ancak ekran açılınca başlıyor ve sonuç birkaç
+           * saniye (yavaş bağlantıda daha uzun) gecikiyordu.
+           *
+           * Ağ/pil/veri koruması `prefetchLyricsForTrack` içinde: yalnızca
+           * uygulama öndeyken, otomatik arama açıksa ve kayıt yoksa/zayıfsa.
+           */
+          prefetchLyricsForTrack({
+            id: trackId,
+            url: rawUrl,
+            title: cleanTit,
+            artist: cleanArt !== unknownArtist ? cleanArt : '',
+            rawTitle,
+            duration: realDuration,
+          });
         }
         if (
           isLatestSelection &&

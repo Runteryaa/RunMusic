@@ -63,10 +63,21 @@ const TTML_DOC = `<?xml version="1.0" encoding="UTF-8"?>
   </body>
 </tt>`;
 
+const LINE_TTML_DOC = `<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:lrc="http://lrc.red/lyric-ttml-internal" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" lrc:timing="Line" xml:lang="en">
+  <body dur="3:20.000">
+    <div begin="0.000" end="20.000" lrc:songPart="Verse">
+      <p begin="1.000" end="3.000" lrc:key="L1">Hello world</p>
+      <p begin="10.000" end="12.000" lrc:key="L2">Second line</p>
+    </div>
+  </body>
+</tt>`;
+
 let calls: string[] = [];
 let lrcHits: any[] = [];
 let lrclibResults: any[] = [];
 let ttmlAvailable = true;
+let activeTtml = TTML_DOC;
 
 const lrclibHit = {
   id: 1,
@@ -177,7 +188,7 @@ function textResponse(text: string, status = 200, contentType = 'application/ttm
 
   if (u.includes('lrc.red/search.json')) return jsonResponse({ hits: lrcHits });
   if (u.includes('lrc.red/s/') && u.includes('.ttml')) {
-    return ttmlAvailable ? textResponse(TTML_DOC) : jsonResponse({}, 404);
+    return ttmlAvailable ? textResponse(activeTtml) : jsonResponse({}, 404);
   }
   // Doğrudan /api/get bilerek başarısız: arama stratejilerine düşsün.
   if (u.includes('lrclib.net/api/get')) return jsonResponse({}, 404);
@@ -195,11 +206,12 @@ function ttmlDownloads(): string[] {
   return calls.filter((u) => u.includes('.ttml'));
 }
 
-function reset(options: { lrc?: any[]; lrclib?: any[] } = {}) {
+function reset(options: { lrc?: any[]; lrclib?: any[]; lineOnly?: boolean } = {}) {
   calls = [];
   lrcHits = options.lrc ?? [];
   lrclibResults = options.lrclib ?? [];
   ttmlAvailable = true;
+  activeTtml = options.lineOnly ? LINE_TTML_DOC : TTML_DOC;
   clearLrcRedCache();
 }
 
@@ -525,6 +537,47 @@ async function main(): Promise<void> {
       'alakasız sonuç alakalıyı ezmez',
       shouldUpgradeLyrics(right, wrong, false, expected) === false
     );
+  }
+
+  section('17) Kelime senkronu satır senkronundan her zaman üstün');
+
+  {
+    /*
+     * Kullanıcı hatası: "bazen LRCLIB word sync yerine lrc.red satır senkronu
+     * tercih ediyor". Seçim en yüksek alaka puanına göre daraltıldığı için
+     * satır senkronlu lrc.red sonucu kelime senkronlu LRCLIB sonucunu havuz
+     * dışında bırakabiliyordu. Artık kademe belirleyici.
+     */
+    reset({ lrc: [lrcStudioHit], lrclib: [lrclibWordHit], lineOnly: true });
+    const res = await fetchLyricsOnline('Song', 'Artist', 'lrc_red_first', 200);
+    check('kelime senkronlu LRCLIB seçildi', res?.source === 'lrclib', String(res?.source));
+    check('sonuç kelime senkronu taşıyor', res?.hasWordSync === true);
+
+    const cachedLine: any = {
+      id: 'lrc-red-USLINE',
+      trackName: 'Song',
+      artistName: 'Artist',
+      syncedLyrics: null,
+      plainLyrics: null,
+      hasWordSync: false,
+      parsedLines: [{ time: 1, text: 'Hello world' }],
+      source: 'lrc.red',
+    };
+    check(
+      'satır senkronlu önbellek kelime senkronuyla değişir',
+      shouldUpgradeLyrics(cachedLine, res as any, false, { title: 'Song', artist: 'Artist' }) ===
+        true
+    );
+    check(
+      'kelime senkronlu önbellek satır senkronuyla değişmez',
+      shouldUpgradeLyrics(res as any, cachedLine, false, { title: 'Song', artist: 'Artist' }) ===
+        false
+    );
+
+    // Tercih LRCLIB'e çevrildiğinde de sonuç aynı kalmalı.
+    reset({ lrc: [lrcStudioHit], lrclib: [lrclibWordHit], lineOnly: true });
+    const res2 = await fetchLyricsOnline('Song', 'Artist', 'lrclib_first', 200);
+    check('lrclib_first ile de kelime senkronu', res2?.source === 'lrclib', String(res2?.source));
   }
 
   // ───────────────────────────────────────────────────────────────────────────
