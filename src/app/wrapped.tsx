@@ -14,6 +14,7 @@ import { TouchableOpacity } from '../components/ui/TouchableOpacity';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GradientSurface, withAlpha } from '../components/ui/GradientSurface';
 import { getHistoryInRange } from '../services/statsDatabase';
@@ -280,8 +281,8 @@ export default function WrappedScreen() {
         style={StyleSheet.absoluteFill}
       />
       <View style={[styles.glowTop, { backgroundColor: slidePalette(slides[pageIndex]).a }]} />
+      <ShareBeams tint={slidePalette(slides[pageIndex]).a} />
       <View style={[styles.glowBottom, { backgroundColor: slidePalette(slides[pageIndex]).b }]} />
-      <View style={[styles.glowMid, { backgroundColor: theme.primary }]} />
 
       {/* Başlık */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 14) }]}>
@@ -521,6 +522,8 @@ function Slide({
   const innerWidth = Math.min(width - 48, 460);
   const accent = palette.a;
   const accentSoft = `${palette.a}55`;
+  const trackCollage = stats.topTracks.map((item) => item.artwork ?? null);
+  const hasCollage = showArtwork && trackCollage.some(Boolean);
 
   if (slide === 'intro') {
     return (
@@ -528,6 +531,11 @@ function Slide({
         <Text style={[styles.kicker, { color: accent }]}>{t('wrapped.intro_kicker')}</Text>
         <Text style={styles.introTitle}>RunMusic Wrapped</Text>
         <Text style={styles.introPeriod}>{periodLabel}</Text>
+        {hasCollage ? (
+          <View style={styles.introCollage}>
+            <ShareCollage images={trackCollage} width={Math.min(innerWidth, 280)} />
+          </View>
+        ) : null}
         <View style={[styles.introBadge, { borderColor: accentSoft }]}>
           <Text style={styles.introBadgeValue}>{stats.totalPlays}</Text>
           <Text style={styles.introBadgeLabel}>{t('wrapped.total_plays')}</Text>
@@ -583,10 +591,22 @@ function Slide({
   if (slide === 'tracks' || slide === 'artists') {
     const titleKey = slide === 'tracks' ? 'wrapped.tracks_title' : 'wrapped.artists_title';
     const items = slide === 'tracks' ? stats.topTracks : stats.topArtists;
+    const rankCollage =
+      slide === 'artists'
+        ? stats.topArtists.map(
+            (item) => artistImages[normalizeArtistKey(item.label)] ?? null
+          )
+        : trackCollage;
+    const hasRankCollage = showArtwork && rankCollage.some(Boolean);
 
     return (
       <View style={[styles.slideBody, { width: innerWidth }]}>
         <Text style={[styles.slideTitle, { color: accent }]}>{t(titleKey)}</Text>
+        {hasRankCollage ? (
+          <View style={styles.introCollage}>
+            <ShareCollage images={rankCollage} width={Math.min(innerWidth, 260)} />
+          </View>
+        ) : null}
         <View style={styles.rankList}>
           {items.map((item, index) => (
             <RankRow
@@ -1053,6 +1073,162 @@ const SHARE_CARD_PALETTES: Record<ShareCardId, { a: string; b: string }> = {
 const SHARE_CARD_WIDTH = 300;
 const SHARE_CARD_GAP = 14;
 
+/**
+ * Paylaşım kartının görsel dili.
+ *
+ * Referans: koyu, neredeyse siyah bir zemin; ortada büyük ve kalın bir başlık;
+ * onun altında hafifçe döndürülmüş, üst üste binen kare kapak kolajı; sonra
+ * numaralı bir sıralama listesi (sıra numarası · kalın ad · altında ikincil
+ * satır); en altta marka satırı. Metin rengi tek bir açık lavanta tonudur;
+ * renkli "dalga" ışıması paletten gelir.
+ */
+const SHARE_ACCENT = '#c3c6fb';
+const SHARE_ACCENT_MUTED = '#8f92cf';
+const SHARE_CARD_BG = '#0c0c10';
+
+/**
+ * Kolaj yerleşimi (300 dp kart genişliğine göre kalibre edildi).
+ *
+ * Kapaklar kare kalır, yalnızca açı ve konum değişir; böylece tasarım her
+ * cihazda aynı görünür. `z` üst üste binme sırasını belirler.
+ */
+const SHARE_COLLAGE_SLOTS: {
+  left: number;
+  top: number;
+  size: number;
+  rotate: string;
+  z: number;
+}[] = [
+  { left: 0, top: 10, size: 84, rotate: '-8deg', z: 2 },
+  { left: 86, top: 0, size: 96, rotate: '5deg', z: 1 },
+  { left: 34, top: 70, size: 86, rotate: '-3deg', z: 4 },
+  { left: 116, top: 84, size: 68, rotate: '4deg', z: 5 },
+  { left: 156, top: 56, size: 88, rotate: '-6deg', z: 3 },
+];
+
+const SHARE_COLLAGE_HEIGHT = 168;
+
+/**
+ * Üst üste binen, hafifçe döndürülmüş kare kapak kolajı.
+ *
+ * Yerleşim 300 dp'lik referans karta göre kalibre edildi; `width` verilerek
+ * aynı kompozisyon ekran slaytlarında da küçültülerek kullanılabilir.
+ */
+function ShareCollage({
+  images,
+  width = SHARE_CARD_WIDTH,
+}: {
+  images: (string | null | undefined)[];
+  width?: number;
+}) {
+  const scale = width / SHARE_CARD_WIDTH;
+  return (
+    <View style={{ width, height: SHARE_COLLAGE_HEIGHT * scale }}>
+      {SHARE_COLLAGE_SLOTS.map((slot, index) => {
+        const uri = images[index];
+        const size = slot.size * scale;
+        return (
+          <View
+            key={`collage-${index}`}
+            style={[
+              styles.shareCollageTile,
+              {
+                left: slot.left * scale,
+                top: slot.top * scale,
+                width: size,
+                height: size,
+                zIndex: slot.z,
+                transform: [{ rotate: slot.rotate }],
+              },
+            ]}>
+            {uri ? (
+              <Image source={{ uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+            ) : (
+              <View style={styles.shareCollageFallback}>
+                <Ionicons name="musical-notes" size={20} color={SHARE_ACCENT_MUTED} />
+              </View>
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * Referans görselin imzası: koyu zeminin üzerinden çapraz geçen yumuşak ışık
+ * huzmeleri. Her huzme ayrı bir yarı saydam gradient; üst üste bindiklerinde
+ * "hare" görünümü oluşur ve view-shot bu native katmanları da yakalar.
+ */
+function ShareBeams({ tint = SHARE_ACCENT }: { tint?: string }) {
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <LinearGradient
+        colors={['transparent', withAlpha(tint, 0.22), withAlpha(tint, 0.06), 'transparent']}
+        locations={[0, 0.35, 0.62, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={[styles.shareBeam, { left: -60, top: -40, transform: [{ rotate: '24deg' }] }]}
+      />
+      <LinearGradient
+        colors={['transparent', withAlpha(tint, 0.3), withAlpha(tint, 0.08), 'transparent']}
+        locations={[0, 0.3, 0.7, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={[styles.shareBeam, { left: 40, top: -80, transform: [{ rotate: '18deg' }] }]}
+      />
+      <LinearGradient
+        colors={['transparent', withAlpha(tint, 0.16), 'transparent']}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={[styles.shareBeam, { left: 132, top: -60, transform: [{ rotate: '30deg' }] }]}
+      />
+      <LinearGradient
+        colors={['transparent', withAlpha('#ffffff', 0.09), 'transparent']}
+        locations={[0, 0.45, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={[styles.shareBeam, { left: 218, top: -30, transform: [{ rotate: '14deg' }] }]}
+      />
+    </View>
+  );
+}
+
+/** Numaralı sıralama listesi: sıra · kalın ad · ikincil satır. */
+function ShareRankList({
+  items,
+  emptyLabel,
+}: {
+  items: { key: string; label: string; subtitle?: string }[];
+  emptyLabel: string;
+}) {
+  if (items.length === 0) {
+    return <Text style={styles.shareCardEmpty}>{emptyLabel}</Text>;
+  }
+
+  return (
+    <View style={styles.shareRankList}>
+      {items.map((item, index) => (
+        <View key={item.key} style={styles.shareRankListItem}>
+          <Text style={styles.shareRankListIndex}>{index + 1}</Text>
+          <View style={styles.shareRankListBody}>
+            <Text style={styles.shareRankListTitle} numberOfLines={1}>
+              {item.label || '—'}
+            </Text>
+            {item.subtitle ? (
+              <Text style={styles.shareRankListSub} numberOfLines={1}>
+                {item.subtitle}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+
 function SharePreviewModal({
   visible,
   onClose,
@@ -1253,6 +1429,17 @@ function SharePreviewModal({
     value: String(stats.onePlayArtists),
   });
 
+  const trackImageList = stats.topTracks.map((item) => item.artwork ?? null);
+  const artistImageList = stats.topArtists.map(
+    (item) => artistImages[normalizeArtistKey(item.label)] ?? null
+  );
+  const mixedCollage = trackImageList.some(Boolean)
+    ? trackImageList
+    : artistImageList;
+  const artistCollage = artistImageList.some(Boolean)
+    ? [...artistImageList, ...trackImageList]
+    : mixedCollage;
+
   const renderCardShell = (cardId: ShareCardId, children: React.ReactNode) => {
     const palette = SHARE_CARD_PALETTES[cardId];
     return (
@@ -1261,29 +1448,20 @@ function SharePreviewModal({
           cardRefs.current[cardId] = node;
         }}
         collapsable={false}
-        style={[styles.shareCard, { borderColor: `${palette.a}66` }]}>
-        {/* Kart zemini: palet renginden koyu yüzeye geçen gradient.
-            view-shot bu native görünümü de yakalar. */}
-        <GradientSurface
-          pointerEvents="none"
-          colors={[
-            withAlpha(palette.a, 0.34),
-            withAlpha(palette.b, 0.16),
-            '#101013',
-          ]}
-          locations={[0, 0.5, 1]}
-          direction="diagonal"
-          borderRadius={22}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={[styles.shareCardGlow, { backgroundColor: palette.a }]} />
-        <View style={[styles.shareCardGlowBottom, { backgroundColor: palette.b }]} />
-        <Text style={[styles.shareKicker, { color: palette.a }]}>
-          {t('wrapped.share_card_kicker')}
-        </Text>
-        <Text style={styles.sharePeriod}>{periodLabel}</Text>
+        style={styles.shareCard}>
+        {/* Referans görselin dili: düz koyu zemin + çapraz geçen ışık
+            huzmeleri. Gradient katmanları native olduğu için view-shot
+            ekran görüntüsünde de aynen çıkar. */}
+        <ShareBeams tint={palette.a} />
+        <View style={styles.shareCardHeader}>
+          <Text style={styles.shareCardKicker}>{t('wrapped.share_card_kicker')}</Text>
+          <Text style={styles.shareCardPeriod}>{periodLabel}</Text>
+        </View>
         {children}
-        <Text style={styles.shareBrand}>RunMusic</Text>
+        <View style={styles.shareCardFooter}>
+          <Text style={styles.shareCardFooterBrand}>RunMusic</Text>
+          <Text style={styles.shareCardFooterText}>{t('wrapped.share_card_footer')}</Text>
+        </View>
       </View>
     );
   };
@@ -1323,12 +1501,12 @@ function SharePreviewModal({
             {renderCardShell(
               'overview',
               <>
-                <Text style={styles.sharePlays}>{heroValue}</Text>
-                <Text style={styles.sharePlaysLabel}>{heroLabel}</Text>
+                <Text style={styles.shareCardTitle}>{heroLabel}</Text>
+                <Text style={styles.shareCardBigValue}>{heroValue}</Text>
+                <ShareCollage images={mixedCollage} width={260} />
 
                 {shareLines.length > 0 ? (
-                  <>
-                    <View style={styles.shareDivider} />
+                  <View style={styles.shareLines}>
                     {shareLines.map((line) => (
                       <View key={line.label} style={styles.shareLine}>
                         <Text style={styles.shareLineLabel}>{line.label}</Text>
@@ -1337,7 +1515,7 @@ function SharePreviewModal({
                         </Text>
                       </View>
                     ))}
-                  </>
+                  </View>
                 ) : null}
               </>
             )}
@@ -1345,100 +1523,55 @@ function SharePreviewModal({
             {renderCardShell(
               'artists',
               <>
-                <Text style={styles.shareCardHeading}>{t('wrapped.artists_title')}</Text>
-                {stats.topArtists.length > 0 ? (
-                  stats.topArtists.slice(0, 5).map((artist, index) => {
-                    const image = artistImages[normalizeArtistKey(artist.label)];
-                    const initial = (artist.label || '?').trim().charAt(0).toUpperCase();
-                    return (
-                      <View key={artist.key} style={styles.shareRankRow}>
-                        <Text style={styles.shareRankIndex}>{index + 1}</Text>
-                        {image ? (
-                          <Image
-                            source={{ uri: image }}
-                            style={[styles.shareRankArtwork, styles.shareRankArtworkRound]}
-                            contentFit="cover"
-                          />
-                        ) : (
-                          <View
-                            style={[
-                              styles.shareRankArtwork,
-                              styles.shareRankArtworkRound,
-                              styles.shareRankFallback,
-                            ]}>
-                            <Text style={styles.shareRankFallbackText}>{initial}</Text>
-                          </View>
-                        )}
-                        <View style={styles.shareRankText}>
-                          <Text style={styles.shareRankTitle} numberOfLines={1}>
-                            {artist.label || '—'}
-                          </Text>
-                          <Text style={styles.shareRankMeta}>
-                            {t('wrapped.plays', { count: artist.plays })}
-                          </Text>
-                        </View>
-                      </View>
-                    );
-                  })
-                ) : (
-                  <Text style={styles.shareCardEmpty}>{t('wrapped.empty_hint')}</Text>
-                )}
+                <Text style={styles.shareCardTitle}>{t('wrapped.artists_title')}</Text>
+                <ShareCollage images={artistCollage} width={260} />
+                <ShareRankList
+                  items={stats.topArtists.slice(0, 5).map((artist) => ({
+                    key: artist.key,
+                    label: artist.label,
+                    subtitle: t('wrapped.plays', { count: artist.plays }),
+                  }))}
+                  emptyLabel={t('wrapped.empty_hint')}
+                />
               </>
             )}
 
             {renderCardShell(
               'tracks',
               <>
-                <Text style={styles.shareCardHeading}>{t('wrapped.tracks_title')}</Text>
-                {stats.topTracks.length > 0 ? (
-                  stats.topTracks.slice(0, 5).map((track, index) => (
-                    <View key={track.key} style={styles.shareRankRow}>
-                      <Text style={styles.shareRankIndex}>{index + 1}</Text>
-                      {track.artwork ? (
-                        <Image
-                          source={{ uri: track.artwork }}
-                          style={styles.shareRankArtwork}
-                          contentFit="cover"
-                        />
-                      ) : (
-                        <View style={[styles.shareRankArtwork, styles.shareRankFallback]}>
-                          <Ionicons name="musical-note" size={16} color="#d4d4d8" />
-                        </View>
-                      )}
-                      <View style={styles.shareRankText}>
-                        <Text style={styles.shareRankTitle} numberOfLines={1}>
-                          {track.label || '—'}
-                        </Text>
-                        <Text style={styles.shareRankMeta} numberOfLines={1}>
-                          {track.subtitle
-                            ? `${track.subtitle} · ${t('wrapped.plays', { count: track.plays })}`
-                            : t('wrapped.plays', { count: track.plays })}
-                        </Text>
-                      </View>
-                    </View>
-                  ))
-                ) : (
-                  <Text style={styles.shareCardEmpty}>{t('wrapped.empty_hint')}</Text>
-                )}
+                <Text style={styles.shareCardTitle}>{t('wrapped.tracks_title')}</Text>
+                <ShareCollage images={mixedCollage} width={260} />
+                <ShareRankList
+                  items={stats.topTracks.slice(0, 5).map((track) => ({
+                    key: track.key,
+                    label: track.label,
+                    subtitle: track.subtitle
+                      ? `${track.subtitle} · ${t('wrapped.plays', { count: track.plays })}`
+                      : t('wrapped.plays', { count: track.plays }),
+                  }))}
+                  emptyLabel={t('wrapped.empty_hint')}
+                />
               </>
             )}
 
             {renderCardShell(
               'habits',
               <>
-                <Text style={styles.shareCardHeading}>{t(PERSONA_TITLE_KEYS[persona])}</Text>
+                <Text style={styles.shareCardTitle}>{t(PERSONA_TITLE_KEYS[persona])}</Text>
                 <Text style={styles.shareCardSubheading}>
                   {t(PERSONA_DESC_KEYS[persona])}
                 </Text>
-                <View style={styles.shareDivider} />
-                {habitLines.map((line) => (
-                  <View key={line.label} style={styles.shareLine}>
-                    <Text style={styles.shareLineLabel}>{line.label}</Text>
-                    <Text style={styles.shareLineValue} numberOfLines={1}>
-                      {line.value}
-                    </Text>
-                  </View>
-                ))}
+                <ShareCollage images={mixedCollage} width={260} />
+                <View style={styles.shareLines}>
+                  {habitLines.map((line) => (
+                    <View key={line.label} style={styles.shareLine}>
+                      <Text style={styles.shareLineLabel}>{line.label}</Text>
+                      <Text style={styles.shareLineValue} numberOfLines={1}>
+                        {line.value}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               </>
             )}
           </ScrollView>
@@ -1675,6 +1808,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#a1a1aa',
     marginTop: -6,
+  },
+  introCollage: {
+    alignSelf: 'center',
+    marginVertical: 4,
   },
   introBadge: {
     alignSelf: 'flex-start',
@@ -2022,75 +2159,156 @@ const styles = StyleSheet.create({
   },
   shareCard: {
     width: SHARE_CARD_WIDTH,
-    minHeight: 420,
-    borderRadius: 22,
-    borderWidth: 1,
-    backgroundColor: '#101013',
-    padding: 20,
-    gap: 4,
+    minHeight: 460,
+    borderRadius: 26,
+    backgroundColor: SHARE_CARD_BG,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 16,
+    gap: 10,
     overflow: 'hidden',
     marginRight: SHARE_CARD_GAP,
   },
-  shareCardHeading: {
-    fontSize: 20,
+  shareCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 2,
+  },
+  shareCardKicker: {
+    fontSize: 9,
     fontWeight: '800',
+    letterSpacing: 1.6,
+    color: SHARE_ACCENT_MUTED,
+  },
+  shareCardPeriod: {
+    fontSize: 9,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    color: SHARE_ACCENT_MUTED,
+    textTransform: 'uppercase',
+  },
+  shareCardTitle: {
+    fontSize: 21,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+    color: SHARE_ACCENT,
+    marginTop: 2,
+    zIndex: 2,
+  },
+  shareCardBigValue: {
+    fontSize: 42,
+    fontWeight: '900',
+    letterSpacing: -1,
+    lineHeight: 46,
     color: '#ffffff',
-    marginTop: 6,
-    marginBottom: 10,
+    marginTop: -2,
+    zIndex: 2,
   },
   shareCardSubheading: {
     fontSize: 12,
-    color: '#a1a1aa',
+    color: SHARE_ACCENT_MUTED,
     lineHeight: 17,
-    marginBottom: 2,
+    marginTop: -4,
+    zIndex: 2,
   },
   shareCardEmpty: {
     fontSize: 12,
-    color: '#71717a',
-    marginTop: 12,
+    color: SHARE_ACCENT_MUTED,
+    marginTop: 8,
   },
-  shareRankRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 6,
+  shareCollageTile: {
+    position: 'absolute',
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: '#1a1a22',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
-  shareRankIndex: {
-    width: 14,
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#71717a',
-  },
-  shareRankArtwork: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: '#27272a',
-  },
-  shareRankArtworkRound: {
-    borderRadius: 17,
-  },
-  shareRankFallback: {
+  shareCollageFallback: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shareRankFallbackText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#d4d4d8',
+  shareRankList: {
+    marginTop: 0,
+    zIndex: 2,
   },
-  shareRankText: {
+  shareRankListItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 7,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(195,198,251,0.12)',
+  },
+  shareRankListIndex: {
+    width: 18,
+    fontSize: 12,
+    fontWeight: '800',
+    color: SHARE_ACCENT_MUTED,
+  },
+  shareRankListBody: {
     flex: 1,
     gap: 1,
   },
-  shareRankTitle: {
-    fontSize: 13,
-    fontWeight: '700',
+  shareRankListTitle: {
+    fontSize: 14,
+    fontWeight: '800',
     color: '#ffffff',
+    letterSpacing: -0.2,
   },
-  shareRankMeta: {
+  shareRankListSub: {
     fontSize: 10,
-    color: '#a1a1aa',
+    fontWeight: '600',
+    color: SHARE_ACCENT_MUTED,
+  },
+  shareLines: {
+    gap: 9,
+    marginTop: 2,
+    zIndex: 2,
+  },
+  shareLine: {
+    gap: 1,
+  },
+  shareLineLabel: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: SHARE_ACCENT_MUTED,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+  },
+  shareLineValue: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: SHARE_ACCENT,
+  },
+  shareCardFooter: {
+    marginTop: 'auto',
+    paddingTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 2,
+  },
+  shareCardFooterBrand: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: SHARE_ACCENT,
+    letterSpacing: -0.2,
+  },
+  shareCardFooterText: {
+    fontSize: 8,
+    fontWeight: '700',
+    color: SHARE_ACCENT_MUTED,
+    letterSpacing: 1,
+  },
+  shareBeam: {
+    position: 'absolute',
+    width: 110,
+    height: 640,
+    borderRadius: 55,
+    opacity: 0.9,
   },
   shareDots: {
     flexDirection: 'row',
@@ -2104,74 +2322,6 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     backgroundColor: '#3f3f46',
-  },
-  shareCardGlow: {
-    position: 'absolute',
-    top: -80,
-    right: -60,
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    opacity: 0.4,
-  },
-  shareCardGlowBottom: {
-    position: 'absolute',
-    bottom: -90,
-    left: -70,
-    width: 210,
-    height: 210,
-    borderRadius: 105,
-    opacity: 0.25,
-  },
-  shareKicker: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.6,
-  },
-  sharePeriod: {
-    fontSize: 12,
-    color: '#a1a1aa',
-    marginBottom: 10,
-  },
-  sharePlays: {
-    fontSize: 46,
-    fontWeight: '900',
-    color: '#ffffff',
-    lineHeight: 50,
-  },
-  sharePlaysLabel: {
-    fontSize: 12,
-    color: '#a1a1aa',
-  },
-  shareDuration: {
-    fontSize: 13,
-    color: '#d4d4d8',
-    marginTop: 2,
-  },
-  shareDivider: {
-    height: 1,
-    backgroundColor: '#27272a',
-    marginVertical: 14,
-  },
-  shareLine: {
-    marginBottom: 10,
-    gap: 2,
-  },
-  shareLineLabel: {
-    fontSize: 10,
-    color: '#71717a',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  shareLineValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  shareBrand: {
-    fontSize: 11,
-    color: '#71717a',
-    marginTop: 6,
   },
   shareStatus: {
     fontSize: 12,
