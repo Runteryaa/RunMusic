@@ -32,6 +32,7 @@ import {
   getQueueSize,
 } from '../../services/connections/scrobbleQueue';
 import { flushScrobbles } from '../../services/connections/scrobbleService';
+import { LibraryExportSheet } from './LibraryExportSheet';
 
 /**
  * Ayarlar → Bağlantılar.
@@ -51,6 +52,7 @@ export function ConnectionsSection() {
   const theme = useThemeStore((s) => s.theme);
   const { t } = useTranslation();
   const [openService, setOpenService] = useState<ServiceKey | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
 
   const lastfmUsername = useConnectionsStore((s) => s.lastfm.username);
   const listenbrainzUsername = useConnectionsStore((s) => s.listenbrainz.username);
@@ -101,12 +103,30 @@ export function ConnectionsSection() {
         </TouchableOpacity>
       ))}
 
+      {/* Kütüphaneyi dışa aktarma: harici servislere taşıma için dosya üretir. */}
+      <TouchableOpacity
+        style={styles.serviceRow}
+        activeOpacity={0.7}
+        onPress={() => setExportOpen(true)}>
+        <View style={[styles.serviceIcon, { backgroundColor: '#c3c6fb22' }]}>
+          <Ionicons name="share-outline" size={17} color="#c3c6fb" />
+        </View>
+        <View style={styles.serviceText}>
+          <Text style={styles.serviceLabel}>{t('connections.export')}</Text>
+          <Text style={styles.serviceStatus} numberOfLines={2}>
+            {t('connections.export_row_hint')}
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color="#71717a" />
+      </TouchableOpacity>
+
       <PendingQueueFooter themePrimary={theme.primary} />
 
       <ConnectionSheet
         service={openService}
         onClose={() => setOpenService(null)}
       />
+      <LibraryExportSheet visible={exportOpen} onClose={() => setExportOpen(false)} />
     </>
   );
 }

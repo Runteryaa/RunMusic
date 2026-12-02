@@ -1,7 +1,7 @@
 /**
- * İndirilen şarkıları dışa aktarma (M3U8 / CSV / TXT).
+ * Kütüphanedeki şarkıları dışa aktarma (M3U8 / CSV / TXT).
  *
- * NEDEN: Kullanıcı indirdiği şarkıları başka bir servise (YouTube Music,
+ * NEDEN: Kullanıcı kütüphanesindeki şarkıları başka bir servise (YouTube Music,
  * Spotify vb.) taşımak istiyor. Doğrudan API entegrasyonu OAuth + günlük kota
  * gerektirdiği için ilk adım, her servisin içe aktarabildiği düz dosyalar
  * üretmek.
@@ -11,10 +11,15 @@
  * kuralları cihazsız doğrulanabilir.
  */
 
-import { cleanTrackFields } from './displayNames';
-import type { DownloadTask } from '../types/download';
+import { getTrackDisplayInfo } from './trackDisplay';
 
 export type PlaylistExportFormat = 'm3u8' | 'csv' | 'txt';
+
+/** Metadata haritasından yalnızca ihtiyaç duyduğumuz alanlar. */
+export type ExportMetadataMap = Record<
+  string,
+  { title?: string; artist?: string; album?: string; duration?: number } | undefined
+>;
 
 export const PLAYLIST_EXPORT_FORMATS: PlaylistExportFormat[] = ['m3u8', 'csv', 'txt'];
 
@@ -26,58 +31,15 @@ export interface ExportEntry {
   duration?: number;
 }
 
-/** Metadata haritasından yalnızca ihtiyaç duyduğumuz alanlar. */
-export type ExportMetadataMap = Record<
-  string,
-  { title?: string; artist?: string; album?: string; duration?: number } | undefined
->;
+/** Kütüphane öğesinden ihtiyaç duyduğumuz alanlar. */
+export interface ExportSourceTrack {
+  id: string;
+  uri: string;
+  filename: string;
+  duration?: number;
+}
 
 const CSV_HEADER = ['Title', 'Artist', 'Album', 'Duration (s)'];
-
-/**
- * Bir görevin verisini metadata düzenlemeleriyle birleştirir.
- *
- * Kullanıcı düzenlemesi (metadataMap) her zaman önce gelir; görev alanları
- * yalnızca eksik olanları doldurur. Bu, uygulamanın genel kuralıyla aynı.
- */
-function collectTaskFields(
-  task: DownloadTask,
-  metadataMap: ExportMetadataMap
-): ExportEntry | null {
-  const ids = [task.id, task.mediaLibraryAssetId, `local_${task.id}`, task.localFileUri].filter(
-    (value): value is string => Boolean(value)
-  );
-
-  let meta: { title?: string; artist?: string; album?: string; duration?: number } | undefined;
-  for (const id of ids) {
-    const candidate = metadataMap[id];
-    if (!candidate) continue;
-    meta = { ...candidate, ...meta };
-  }
-
-  const rawTitle = meta?.title || task.title;
-  const rawArtist = meta?.artist || task.artist;
-  const cleaned = cleanTrackFields(rawTitle, rawArtist);
-
-  const title = (meta?.title || cleaned.title || rawTitle || '').trim();
-  const artist = (meta?.artist || cleaned.artist || rawArtist || '').trim();
-
-  if (!title && !artist) return null;
-
-  const albumRaw = (meta?.album || '').replace(/\s+/g, ' ').trim();
-  const durationValue = meta?.duration ?? task.duration;
-  const duration =
-    typeof durationValue === 'number' && Number.isFinite(durationValue) && durationValue > 0
-      ? Math.round(durationValue)
-      : undefined;
-
-  return {
-    title: title || artist,
-    artist,
-    album: albumRaw || undefined,
-    duration,
-  };
-}
 
 /** Tekilleştirme anahtarı: büyük/küçük harf ve fazla boşluk duyarsız. */
 function entryKey(entry: ExportEntry): string {
@@ -88,34 +50,52 @@ function entryKey(entry: ExportEntry): string {
 }
 
 /**
- * Tamamlanan indirmeleri dışa aktarılabilir, tekilleştirilmiş listeye çevirir.
+ * Kütüphane öğelerini dışa aktarılabilir, tekilleştirilmiş listeye çevirir.
  *
- * - Yalnızca `status === 'completed'` görevler alınır (yarım/başarısız indirme
- *   başka servise taşınmamalı).
- * - Aynı sanatçı + şarkı ikinci kez eklenmez; ilk (en eski) indirme korunur,
- *   böylece liste indirildiği sırayı izler.
- * - Sıra `completedAt` (yoksa `createdAt`) artan. Deterministik.
+ * - Görünen adlar uygulamanın tek kaynağından (`getTrackDisplayInfo`) gelir:
+ *   kullanıcı düzenlemesi varsa o, yoksa dosya adı çözümlenir ve temizlenir.
+ * - Albüm yalnızca meta veride varsa yazılır (`album` düz bir alan).
+ * - Aynı sanatçı + şarkı ikinci kez eklenmez; kütüphane sırası korunur.
  */
 export function buildExportEntries(
-  tasks: DownloadTask[],
+  tracks: ExportSourceTrack[],
   metadataMap: ExportMetadataMap = {}
 ): ExportEntry[] {
-  const completed = tasks
-    .filter((task) => task.status === 'completed')
-    .slice()
-    .sort((a, b) => {
-      const left = a.completedAt ?? a.createdAt ?? 0;
-      const right = b.completedAt ?? b.createdAt ?? 0;
-      if (left !== right) return left - right;
-      return a.id.localeCompare(b.id);
-    });
-
-  const seen = new Set<string>();
   const entries: ExportEntry[] = [];
+  const seen = new Set<string>();
 
-  for (const task of completed) {
-    const entry = collectTaskFields(task, metadataMap);
-    if (!entry) continue;
+  for (const track of tracks) {
+    if (!track || !track.id) continue;
+
+    const info = getTrackDisplayInfo(
+      {
+        id: track.id,
+        uri: track.uri,
+        filename: track.filename,
+        duration: track.duration ?? 0,
+      },
+      metadataMap
+    );
+    const meta = metadataMap[track.id] || metadataMap[track.uri];
+
+    const title = (info.title || '').trim();
+    const artist = (info.artist || '').trim();
+    if (!title && !artist) continue;
+
+    const albumRaw = (meta?.album || '').replace(/\s+/g, ' ').trim();
+    const durationValue = meta?.duration ?? track.duration;
+    const duration =
+      typeof durationValue === 'number' && Number.isFinite(durationValue) && durationValue > 0
+        ? Math.round(durationValue)
+        : undefined;
+
+    const entry: ExportEntry = {
+      title: title || artist,
+      artist,
+      album: albumRaw || undefined,
+      duration,
+    };
+
     const key = entryKey(entry);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -223,5 +203,5 @@ export function buildExportFileName(
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
-  return `runmusic-downloads-${year}-${month}-${day}.${PLAYLIST_EXPORT_EXTENSION[format]}`;
+  return `runmusic-library-${year}-${month}-${day}.${PLAYLIST_EXPORT_EXTENSION[format]}`;
 }

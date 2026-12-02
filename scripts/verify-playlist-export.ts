@@ -1,5 +1,5 @@
 /**
- * İndirilenleri playlist olarak dışa aktarma mantığının doğrulaması.
+ * Kütüphaneyi playlist olarak dışa aktarma mantığının doğrulaması.
  *
  * Çalıştırma:
  *   npx tsc scripts/verify-playlist-export.ts --ignoreConfig --outDir .tmp-verify \
@@ -15,8 +15,8 @@ import {
   formatPlaylistExport,
   formatTxt,
   type ExportEntry,
+  type ExportSourceTrack,
 } from '../src/services/playlistExport';
-import type { DownloadTask } from '../src/types/download';
 
 let failures = 0;
 
@@ -29,59 +29,29 @@ function check(name: string, condition: boolean, detail = ''): void {
   }
 }
 
-function makeTask(partial: Partial<DownloadTask> & { id: string }): DownloadTask {
+function track(partial: Partial<ExportSourceTrack> & { id: string }): ExportSourceTrack {
   return {
-    title: 'Şarkı',
-    artist: 'Sanatçı',
-    downloadUrl: 'https://example.com/a.mp3',
-    fileName: 'a.mp3',
-    status: 'completed',
-    progress: 1,
-    totalBytes: 1,
-    downloadedBytes: 1,
-    createdAt: 1,
-    storageTarget: 'public',
+    uri: `file:///music/${partial.id}.mp3`,
+    filename: `${partial.id}.mp3`,
+    duration: 180,
     ...partial,
-  } as DownloadTask;
+  };
 }
 
-console.log('Görev süzme ve sıralama');
+console.log('Kütüphane çözümlemesi');
 
-const tasks: DownloadTask[] = [
-  makeTask({ id: 'c', title: 'Üçüncü', artist: 'B', completedAt: 300 }),
-  makeTask({ id: 'a', title: 'Birinci', artist: 'A', completedAt: 100 }),
-  makeTask({ id: 'b', title: 'İkinci', artist: 'A', completedAt: 200 }),
-  makeTask({ id: 'x', title: 'Yarım', artist: 'A', status: 'downloading' }),
-  makeTask({ id: 'y', title: 'Hatalı', artist: 'A', status: 'failed' }),
-  makeTask({ id: 'z', title: 'İptal', artist: 'A', status: 'cancelled' }),
-];
-
-const entries = buildExportEntries(tasks);
-check('yalnızca tamamlananlar alınır', entries.length === 3, `uzunluk=${entries.length}`);
-check('sıra indirilme sırası (completedAt artan)', entries.map((e) => e.title).join('|') === 'Birinci|İkinci|Üçüncü');
-
-check(
-  'completedAt yoksa createdAt kullanılır',
-  buildExportEntries([
-    makeTask({ id: 'p', title: 'Geç', createdAt: 500 }),
-    makeTask({ id: 'q', title: 'Erken', createdAt: 10 }),
-  ]).map((e) => e.title).join('|') === 'Erken|Geç'
-);
-
-console.log('\nTekilleştirme');
-
-const dupes = buildExportEntries([
-  makeTask({ id: 'd1', title: 'Aynı Şarkı', artist: 'Sanatçı', completedAt: 1 }),
-  makeTask({ id: 'd2', title: 'aynı şarkı ', artist: 'SANATÇI', completedAt: 2 }),
-  makeTask({ id: 'd3', title: 'Farklı', artist: 'Sanatçı', completedAt: 3 }),
+const plain = buildExportEntries([
+  track({ id: 'a', filename: 'Sezen Aksu - Hadi Bakalım.mp3' }),
+  track({ id: 'b', filename: 'Barış Manço - Gülpembe.mp3' }),
 ]);
-check('aynı sanatçı + şarkı tek kez', dupes.length === 2, `uzunluk=${dupes.length}`);
-check('ilk (en eski) kopya korunur', dupes[0].title === 'Aynı Şarkı');
+check('kütüphane sırası korunur', plain.length === 2, `uzunluk=${plain.length}`);
+check('dosya adından başlık çözümlenir', plain[0].title === 'Hadi Bakalım', plain[0].title);
+check('dosya adından sanatçı çözümlenir', plain[0].artist === 'Sezen Aksu', plain[0].artist);
 
 console.log('\nKullanıcı düzenlemesi ve temizlik');
 
 const edited = buildExportEntries(
-  [makeTask({ id: 'e1', title: 'Ham Başlık', artist: 'Ham Sanatçı', duration: 199.6 })],
+  [track({ id: 'e1', filename: 'ham-dosya.mp3', duration: 199.6 })],
   {
     e1: { title: 'Düzenlenmiş', artist: 'Düzenleyen', album: '  Albüm   Adı  ' },
   }
@@ -91,27 +61,34 @@ check('düzenlenmiş sanatçı korunur', edited[0].artist === 'Düzenleyen');
 check('albüm boşlukları sadeleşir', edited[0].album === 'Albüm Adı');
 
 const cleaned = buildExportEntries([
-  makeTask({
+  track({
     id: 'clean',
-    title: 'Sezen Aksu - Hadi Bakalım (Official Video)',
-    artist: 'Sezen Aksu - Topic',
+    filename: 'Sezen Aksu - Hadi Bakalım (Official Video).mp3',
   }),
 ]);
-check('ham adlar temizlenir', cleaned[0].title === 'Hadi Bakalım', cleaned[0].title);
-check('sanatçı sonekleri temizlenir', cleaned[0].artist === 'Sezen Aksu', cleaned[0].artist);
+check('video sonekleri temizlenir', cleaned[0].title === 'Hadi Bakalım', cleaned[0].title);
 
-const byLocalId = buildExportEntries(
-  [makeTask({ id: 'm2', localFileUri: 'file:///a.mp3' })],
-  { 'file:///a.mp3': { album: 'Yerel Albüm' } }
-);
-check('yerel dosya kimliğinden metadata okunur', byLocalId[0].album === 'Yerel Albüm');
+const byUri = buildExportEntries([track({ id: 'u1', uri: 'file:///x/y.mp3' })], {
+  'file:///x/y.mp3': { album: 'Uri Albüm' },
+});
+check('uri anahtarından metadata okunur', byUri[0].album === 'Uri Albüm');
+
+console.log('\nTekilleştirme');
+
+const dupes = buildExportEntries([
+  track({ id: 'd1', filename: 'Sanatçı - Aynı Şarkı.mp3' }),
+  track({ id: 'd2', filename: 'SANATÇI - aynı şarkı.mp3' }),
+  track({ id: 'd3', filename: 'Sanatçı - Farklı.mp3' }),
+]);
+check('aynı sanatçı + şarkı tek kez', dupes.length === 2, `uzunluk=${dupes.length}`);
+check('ilk kopya korunur', dupes[0].title === 'Aynı Şarkı', dupes[0].title);
 
 console.log('\nSüre');
 
 const durations = buildExportEntries([
-  makeTask({ id: 'du1', title: 'Süre Bir', duration: 199.6 }),
-  makeTask({ id: 'du2', title: 'Süre İki', duration: 0 }),
-  makeTask({ id: 'du3', title: 'Süre Üç', duration: undefined }),
+  track({ id: 'du1', filename: 'A - Bir.mp3', duration: 199.6 }),
+  track({ id: 'du2', filename: 'A - İki.mp3', duration: 0 }),
+  track({ id: 'du3', filename: 'A - Üç.mp3', duration: undefined }),
 ]);
 check('süre saniyeye yuvarlanır', durations[0].duration === 200);
 check('sıfır süre bilinmiyor sayılır', durations[1].duration === undefined);
@@ -170,15 +147,21 @@ check('csv seçimi', formatPlaylistExport([], 'csv').startsWith('\ufeff'));
 check('txt seçimi boş listeyi güvenli işler', formatPlaylistExport([], 'txt') === '\n');
 
 const named = buildExportFileName('csv', new Date(2026, 11, 2));
-check('dosya adı tarih damgalı', named === 'runmusic-downloads-2026-12-02.csv', named);
+check('dosya adı tarih damgalı', named === 'runmusic-library-2026-12-02.csv', named);
 check('uzantı biçime göre', buildExportFileName('m3u8', new Date(2026, 0, 5)).endsWith('.m3u8'));
 check('ASCII dosya adı', /^[a-z0-9.-]+$/.test(buildExportFileName('txt', new Date(2026, 4, 9))));
 
 console.log('\nSınır durumları');
 
 check('boş liste', buildExportEntries([]).length === 0);
-check('başlıksız ve sanatçısız görev atlanır', buildExportEntries([makeTask({ id: 'n', title: '', artist: '' })]).length === 0);
-check('bozuk metadata çökmez', buildExportEntries([makeTask({ id: 'bad' })], { bad: undefined }).length === 1);
+check(
+  'kimliksiz öğe atlanır',
+  buildExportEntries([{ id: '', uri: '', filename: '' } as ExportSourceTrack]).length === 0
+);
+check(
+  'bozuk metadata çökmez',
+  buildExportEntries([track({ id: 'bad', filename: 'A - B.mp3' })], { bad: undefined }).length === 1
+);
 
 console.log('\nSonuç');
 if (failures === 0) {

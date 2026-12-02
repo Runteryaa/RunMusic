@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   View,
@@ -34,11 +34,6 @@ import {
   setActiveContextOrder,
   setManualOnlyQueueMode,
 } from '../services/queueController';
-import {
-  buildExportEntries,
-  type PlaylistExportFormat,
-} from '../services/playlistExport';
-import { sharePlaylistExport } from '../services/playlistExportFile';
 import type { DownloadTask } from '../types/download';
 
 export const DownloadsModal: React.FC = () => {
@@ -50,63 +45,8 @@ export const DownloadsModal: React.FC = () => {
   const tasks = useDownloadStore((s) => s.tasks);
   const clearCompleted = useDownloadStore((s) => s.clearCompleted);
   const library = useStore((s) => s.library);
-  const metadataMap = useStore((s) => s.metadataMap);
 
   const [addingMap, setAddingMap] = useState<Record<string, boolean>>({});
-  const [exportOpen, setExportOpen] = useState(false);
-  const [exportFormat, setExportFormat] = useState<PlaylistExportFormat>('csv');
-  const [exporting, setExporting] = useState(false);
-
-  const exportEntries = useMemo(
-    () => buildExportEntries(tasks, metadataMap),
-    [tasks, metadataMap]
-  );
-
-  const exportFormats: { id: PlaylistExportFormat; label: string; hint: string }[] = [
-    {
-      id: 'csv',
-      label: t('downloads.export_format_csv'),
-      hint: t('downloads.export_format_csv_hint'),
-    },
-    {
-      id: 'txt',
-      label: t('downloads.export_format_txt'),
-      hint: t('downloads.export_format_txt_hint'),
-    },
-    {
-      id: 'm3u8',
-      label: t('downloads.export_format_m3u8'),
-      hint: t('downloads.export_format_m3u8_hint'),
-    },
-  ];
-
-  const handleExport = async () => {
-    if (exporting) return;
-    if (exportEntries.length === 0) {
-      Alert.alert(t('downloads.export_title'), t('downloads.export_empty'));
-      return;
-    }
-    setExporting(true);
-    try {
-      const result = await sharePlaylistExport(
-        exportEntries,
-        exportFormat,
-        t('downloads.export_title')
-      );
-      if (result.shared) {
-        setExportOpen(false);
-      } else {
-        Alert.alert(
-          t('downloads.export_title'),
-          t('downloads.export_share_unavailable', { path: result.fileUri })
-        );
-      }
-    } catch (err: any) {
-      Alert.alert(t('downloads.export_title'), err?.message || t('downloads.export_failed'));
-    } finally {
-      setExporting(false);
-    }
-  };
 
   const formatBytes = (bytes: number) => {
     if (!bytes || bytes === 0) return '0 B';
@@ -341,9 +281,12 @@ export const DownloadsModal: React.FC = () => {
   };
 
   return (
-    <>
-      <Modal visible={isOpen} animationType="slide" onRequestClose={close}>
-        <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+    <Modal
+      visible={isOpen}
+      animationType="slide"
+      onRequestClose={close}
+    >
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerTitleRow}>
@@ -360,20 +303,9 @@ export const DownloadsModal: React.FC = () => {
         {tasks.some((t) => t.status === 'completed') && (
           <View style={styles.subHeader}>
             <Text style={styles.tasksCount}>{t('downloads.tasks_count', { count: tasks.length })}</Text>
-            <View style={styles.subHeaderActions}>
-              <TouchableOpacity
-                style={styles.subHeaderBtn}
-                onPress={() => setExportOpen(true)}
-                activeOpacity={0.7}>
-                <Ionicons name="share-outline" size={14} color={theme.primary} />
-                <Text style={[styles.clearText, { color: theme.primary }]}>
-                  {t('downloads.export')}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={clearCompleted}>
-                <Text style={[styles.clearText, { color: theme.primary }]}>{t('downloads.clear_completed')}</Text>
-              </TouchableOpacity>
-            </View>
+            <TouchableOpacity onPress={clearCompleted}>
+              <Text style={[styles.clearText, { color: theme.primary }]}>{t('downloads.clear_completed')}</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -395,90 +327,7 @@ export const DownloadsModal: React.FC = () => {
           }
         />
       </SafeAreaView>
-      </Modal>
-
-      {/* Dışa aktarma sayfası: format seçimi + sistem paylaşım menüsü */}
-      <Modal
-        visible={exportOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setExportOpen(false)}>
-        <View style={styles.exportOverlay}>
-          <View style={styles.exportSheet}>
-            <View style={styles.exportHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.exportTitle}>{t('downloads.export_title')}</Text>
-                <Text style={styles.exportCount}>
-                  {t('downloads.export_count', { count: exportEntries.length })}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setExportOpen(false)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-                <Ionicons name="close" size={22} color="#a1a1aa" />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.exportHint}>{t('downloads.export_hint')}</Text>
-
-            <View style={styles.exportFormats}>
-              {exportFormats.map((option) => {
-                const active = exportFormat === option.id;
-                return (
-                  <TouchableOpacity
-                    key={option.id}
-                    style={[
-                      styles.exportFormatRow,
-                      active && { borderColor: theme.primary, backgroundColor: `${theme.primary}14` },
-                    ]}
-                    activeOpacity={0.75}
-                    onPress={() => setExportFormat(option.id)}>
-                    <View
-                      style={[
-                        styles.exportRadio,
-                        active && { borderColor: theme.primary },
-                      ]}>
-                      {active ? (
-                        <View style={[styles.exportRadioDot, { backgroundColor: theme.primary }]} />
-                      ) : null}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.exportFormatLabel}>{option.label}</Text>
-                      <Text style={styles.exportFormatHint}>{option.hint}</Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.exportButton,
-                {
-                  backgroundColor:
-                    exportEntries.length === 0 || exporting ? '#3f3f46' : theme.primary,
-                },
-              ]}
-              activeOpacity={0.85}
-              disabled={exportEntries.length === 0 || exporting}
-              onPress={handleExport}>
-              {exporting ? (
-                <ActivityIndicator size="small" color="#ffffff" />
-              ) : (
-                <>
-                  <Ionicons name="share-outline" size={17} color="#ffffff" />
-                  <Text style={styles.exportButtonText}>{t('downloads.export_share')}</Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            {exportEntries.length === 0 ? (
-              <Text style={styles.exportEmpty}>{t('downloads.export_empty')}</Text>
-            ) : null}
-          </View>
-        </View>
-      </Modal>
-    </>
+    </Modal>
   );
 };
 
@@ -517,107 +366,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#71717a',
     fontWeight: '600',
-  },
-  subHeaderActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-  },
-  subHeaderBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  exportOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
-    justifyContent: 'flex-end',
-  },
-  exportSheet: {
-    backgroundColor: '#18181b',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 34,
-    gap: 12,
-  },
-  exportHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  exportTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  exportCount: {
-    fontSize: 12,
-    color: '#71717a',
-    marginTop: 3,
-  },
-  exportHint: {
-    fontSize: 12,
-    color: '#a1a1aa',
-    lineHeight: 18,
-  },
-  exportFormats: {
-    gap: 8,
-  },
-  exportFormatRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#27272a',
-    backgroundColor: '#ffffff05',
-  },
-  exportRadio: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    borderColor: '#52525b',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  exportRadioDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  exportFormatLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  exportFormatHint: {
-    fontSize: 11,
-    color: '#71717a',
-    marginTop: 1,
-  },
-  exportButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
-    marginTop: 2,
-  },
-  exportButtonText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#ffffff',
-  },
-  exportEmpty: {
-    fontSize: 12,
-    color: '#a1a1aa',
-    textAlign: 'center',
   },
   clearText: {
     fontSize: 13,
