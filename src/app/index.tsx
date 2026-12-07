@@ -39,7 +39,7 @@ import {
   buildMissingArtworkBatch,
   buildPreservingMetadataBatch,
 } from '../services/metadataMerge';
-import { AdBanner } from '../components/AdBanner';
+
 import { LyricsMatchesPanel } from '../components/LyricsMatchesPanel';
 import { getBatchMetadataAsync, getArtworkAsync } from '../../modules/audio-artwork/src';
 import {
@@ -1360,10 +1360,6 @@ export default function LibraryScreen() {
             ) : null}
           </View>
         </SwipeActionRow>
-        {/* Her 15 şarkıda bir araya zararsız banner reklam (son şarkı hariç) */}
-        {(index + 1) % 15 === 0 && index !== displayedList.length - 1 ? (
-          <AdBanner style={{ marginVertical: 6 }} />
-        ) : null}
       </View>
     );
   };
@@ -1434,9 +1430,6 @@ export default function LibraryScreen() {
             </TouchableOpacity>
           </View>
         </SwipeActionRow>
-        {(index + 1) % 15 === 0 && index !== remoteDisplayedList.length - 1 ? (
-          <AdBanner style={{ marginVertical: 6 }} />
-        ) : null}
       </View>
     );
   };
@@ -1714,16 +1707,7 @@ export default function LibraryScreen() {
                 onOpenTrack={openLyricsHit}
               />
             ) : null}
-
-            {(isShowingRemoteLibrary ? remoteDisplayedList.length > 0 : displayedList.length > 0) ? (
-              <AdBanner style={{ marginBottom: 8 }} />
-            ) : null}
           </>
-        }
-        ListFooterComponent={
-          (isShowingRemoteLibrary ? remoteDisplayedList.length : displayedList.length) >= 20 ? (
-            <AdBanner style={{ marginTop: 8, marginBottom: 16 }} />
-          ) : null
         }
         refreshControl={
           isShowingRemoteLibrary ? (

@@ -20,6 +20,7 @@ import {
   type AudioEffectsSettings,
 } from '../services/audioEffectsSettings';
 import { STORE_STORAGE_KEY, resilientStorage } from '../services/persistStorage';
+import { PRESET_THEME_COLORS } from '../constants/theme';
 import {
   findLyricsInCache,
   normalizeLyricsCache,
@@ -112,13 +113,11 @@ export interface AppPreferences {
   presetThemeColor: string;
   /** Bazı animasyonları (duraklatma ölçeği, söz geçişi) kapatır. */
   reduceMotion: boolean;
-  /** Reklam izlenerek veya varsayılan olarak açılmış hazır tema renkleri (hex kodları). */
+  /** Kullanıcının açtığı hazır tema renkleri (hex kodları). Tüm temalar artık ücretsiz. */
   unlockedThemes: string[];
-  /** Reklam izlenerek albüm kapağından dinamik renk türetme özelliği açıldı mı. */
+  /** Albüm kapağından dinamik renk türetme özelliği açıldı mı. Tüm kullanıcılara açık. */
   isDynamicColorUnlocked: boolean;
-  /** Oynatıcıdaki dinamik renk tanıtım kartı kullanıcı tarafından kapatıldı mı. */
-  hasDismissedDynamicColorBanner: boolean;
-  /** Gizli geliştirici modu: Tüm reklamları kapatır ve kilitleri kaldırır. */
+  /** Gizli geliştirici modu: reklam yok (artık hiç reklam yok) ve ek geliştirici araçları. */
   isDevModeActive: boolean;
   /**
    * Uygulama açılışında geçerli olacak oynatma modu. Oynatıcıdaki mod
@@ -167,9 +166,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   dynamicColorFromArtwork: false,
   presetThemeColor: '#3b82f6',
   reduceMotion: false,
-  unlockedThemes: ['#3b82f6'],
-  isDynamicColorUnlocked: false,
-  hasDismissedDynamicColorBanner: false,
+  unlockedThemes: PRESET_THEME_COLORS.map((item) => item.color),
+  isDynamicColorUnlocked: true,
   isDevModeActive: false,
   defaultPlaybackMode: 'repeat-all',
   clearQueueOnTrackSelect: false,
@@ -214,9 +212,6 @@ interface AppState {
   updatePreferences: (patch: Partial<AppPreferences>) => void;
   setAudioEffects: (patch: Partial<AudioEffectsSettings>) => void;
   resetAudioEffects: () => void;
-  unlockTheme: (colorHex: string) => void;
-  unlockDynamicColor: () => void;
-  dismissDynamicColorBanner: () => void;
   toggleDevMode: () => boolean;
   resetPreferences: () => void;
 
@@ -356,7 +351,7 @@ interface AppState {
  * v25: varsayılan "Beğenilenler" listesi (`isLiked`). Migrasyon listeyi
  * yoksa oluşturur; oynatıcıdaki kalp düğmesi bu listeye dayanır.
  */
-const PERSIST_VERSION = 25;
+const PERSIST_VERSION = 26;
 
 export const useStore = create<AppState>()(
   persist(
@@ -546,35 +541,6 @@ export const useStore = create<AppState>()(
               ...DEFAULT_AUDIO_EFFECTS,
               customPresets: state.preferences.audioEffects?.customPresets ?? [],
             }),
-          },
-        })),
-      unlockTheme: (colorHex) =>
-        set((state) => {
-          const current = state.preferences.unlockedThemes || ['#3b82f6'];
-          const normalized = colorHex.toLowerCase();
-          if (current.some((c) => c.toLowerCase() === normalized)) {
-            return state;
-          }
-          return {
-            preferences: {
-              ...state.preferences,
-              unlockedThemes: [...current, colorHex],
-            },
-          };
-        }),
-      unlockDynamicColor: () =>
-        set((state) => ({
-          preferences: {
-            ...state.preferences,
-            isDynamicColorUnlocked: true,
-            dynamicColorFromArtwork: true,
-          },
-        })),
-      dismissDynamicColorBanner: () =>
-        set((state) => ({
-          preferences: {
-            ...state.preferences,
-            hasDismissedDynamicColorBanner: true,
           },
         })),
       toggleDevMode: () => {
@@ -857,12 +823,13 @@ export const useStore = create<AppState>()(
           : {};
 
         const activePreset = incomingPrefs.presetThemeColor || '#3b82f6';
-        const existingUnlocked = Array.isArray(incomingPrefs.unlockedThemes)
-          ? incomingPrefs.unlockedThemes
-          : [];
-        const mergedUnlocked = Array.from(new Set(['#3b82f6', activePreset, ...existingUnlocked]));
+        // Tüm hazır tema renkleri ve kapaktan renk türetme artık ücretsiz;
+        // önceki sürümlerden gelen kilit durumu yok sayılır.
+        const mergedUnlocked = Array.from(
+          new Set([...PRESET_THEME_COLORS.map((item) => item.color), activePreset])
+        );
 
-        const isDynamicUnlocked = Boolean(incomingPrefs.isDynamicColorUnlocked);
+        const isDynamicUnlocked = true;
         const isDevMode = Boolean(incomingPrefs.isDevModeActive);
 
         const incomingUnplayableTrackIds = Array.isArray(incoming.unplayableTrackIds)
@@ -901,7 +868,6 @@ export const useStore = create<AppState>()(
               incomingPrefs.dynamicColorFromArtwork,
               isDynamicUnlocked
             ),
-            hasDismissedDynamicColorBanner: Boolean(incomingPrefs.hasDismissedDynamicColorBanner),
             isDevModeActive: isDevMode,
             clearQueueOnTrackSelect: Boolean(incomingPrefs.clearQueueOnTrackSelect ?? false),
             queueBufferTarget:

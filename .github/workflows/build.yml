@@ -192,7 +192,7 @@ jobs:
           tag_name: ${{ env.TAG }}
           name: RunMusic ${{ env.VERSION }}${{ env.SUFFIX }}
           body: |
-            RunMusic ${{ env.VERSION }}${{ env.SUFFIX }} — ${{ github.ref_name == 'beta' && 'Beta (AdMob Test Ads & Beta OTA updates)' || 'Production Release' }}
+            RunMusic ${{ env.VERSION }}${{ env.SUFFIX }} - ${{ github.ref_name == 'beta' && 'Beta (Beta OTA updates)' || 'Production Release' }}
             Commit: ${{ github.sha }}
           files: RunMusic-*.apk
         env:

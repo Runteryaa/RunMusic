@@ -58,7 +58,7 @@ import { router } from 'expo-router';
 import { isNetworkAvailable } from '../services/networkAwareFetch';
 
 import { useTranslation } from '../services/i18n';
-import { showRewardedAd } from '../services/adService';
+
 import {
   LyricLine,
   LyricsResult,
@@ -2407,16 +2407,9 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
   const isHydrated = useStore((s) => s.isHydrated);
   const autoFetchLyrics = useStore((s) => s.preferences.autoFetchLyrics);
   const reduceMotion = useStore((s) => s.preferences.reduceMotion);
-  const isDynamicColorUnlocked = useStore((s) => s.preferences.isDynamicColorUnlocked);
-  const isDevModeActive = useStore((s) => s.preferences.isDevModeActive);
-  const hasDismissedDynamicColorBanner = useStore((s) => s.preferences.hasDismissedDynamicColorBanner);
   const autoAddToQueue = useStore((s) => s.preferences.autoAddToQueue !== false);
-  const unlockDynamicColor = useStore((s) => s.unlockDynamicColor);
-  const dismissDynamicColorBanner = useStore((s) => s.dismissDynamicColorBanner);
   const playlists = useStore((s) => s.playlists);
   const toggleTrackInPlaylist = useStore((s) => s.toggleTrackInPlaylist);
-
-  const [isLoadingDynamicAd, setIsLoadingDynamicAd] = useState(false);
 
   const [isOptionsModalOpen, setIsOptionsModalOpen] = useState(false);
   const [isEditTrackModalOpen, setIsEditTrackModalOpen] = useState(false);
@@ -2475,41 +2468,6 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
   const [activeIndex, setActiveIndex] = useState<number>(0);
   /** Kuyruk bölümleri (şu an / sırada / kütüphaneden) — modal açıkken hesaplanır. */
   const [queueSections, setQueueSections] = useState<QueueSections<Track> | null>(null);
-
-  const handleUnlockDynamicColorFromBanner = async () => {
-    setIsLoadingDynamicAd(true);
-    try {
-      const shown = await showRewardedAd({
-        onRewarded: () => {
-          unlockDynamicColor();
-          if (currentArtworkUri) {
-            useThemeStore.getState().updateThemeFromArtwork(currentArtworkUri);
-          }
-          setTimeout(() => {
-            Alert.alert(
-              '🎉 ' + t('settings.unlock_dynamic_theme_title'),
-              t('settings.dynamic_theme_unlocked_success')
-            );
-          }, 400);
-        },
-        onError: () => {
-          setIsLoadingDynamicAd(false);
-          Alert.alert(
-            t('settings.unlock_dynamic_theme_title'),
-            t('settings.theme_ad_failed')
-          );
-        },
-        onClosed: () => {
-          setIsLoadingDynamicAd(false);
-        },
-      });
-      if (!shown) {
-        setIsLoadingDynamicAd(false);
-      }
-    } catch {
-      setIsLoadingDynamicAd(false);
-    }
-  };
 
   const createModalPanResponder = useCallback((closeFn: () => void) => {
     return PanResponder.create({
@@ -6709,50 +6667,7 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
           t={t}
         />
 
-        {/* Dinamik Renk Keşif Kartı (Snackbar) */}
-        {!isDynamicColorUnlocked && !isDevModeActive && !hasDismissedDynamicColorBanner && !isLyricsMode && !isQueueMode && !isSleepTimerMode && !isConnectMode && (
-          <View
-            style={[
-              styles.dynamicThemeBanner,
-              { bottom: Math.max(insets.bottom, 16) + 4 },
-            ]}>
-            <View style={styles.dynamicThemeBannerIconBox}>
-              <Ionicons name="sparkles" size={16} color="#f59e0b" />
-            </View>
-            <View style={styles.dynamicThemeBannerTextBox}>
-              <Text style={styles.dynamicThemeBannerTitle}>
-                {t('settings.dynamic_theme_banner_title')}
-              </Text>
-              <Text style={styles.dynamicThemeBannerDesc} numberOfLines={1}>
-                {t('settings.dynamic_theme_banner_desc')}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.dynamicThemeBannerUnlockBtn}
-              activeOpacity={0.8}
-              onPress={handleUnlockDynamicColorFromBanner}>
-              {isLoadingDynamicAd ? (
-                <ActivityIndicator size="small" color="#000000" />
-              ) : (
-                <>
-                  <Ionicons name="play" size={10} color="#000000" />
-                  <Text style={styles.dynamicThemeBannerUnlockText}>
-                    {t('settings.dynamic_theme_banner_unlock')}
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.dynamicThemeBannerCloseBtn}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              onPress={dismissDynamicColorBanner}>
-              <Ionicons name="close" size={18} color="rgba(255, 255, 255, 0.6)" />
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/*
-          Döngü düğmesinin uzun basış menüsü.
+        {/* Döngü düğmesinin uzun basış menüsü.
           Düğme yerinden kıpırdamaz; seçili modun yuvası tam düğmenin üzerine
           gelir ve diğer üç mod iki yana açılır. Dışarı dokunmak kapatır.
         */}
@@ -8100,66 +8015,6 @@ const styles = StyleSheet.create({
     color: '#71717a',
     fontSize: 12,
     marginTop: 2,
-  },
-  dynamicThemeBanner: {
-    position: 'absolute',
-    left: 14,
-    right: 14,
-    backgroundColor: '#18181b',
-    borderWidth: 1.2,
-    borderColor: 'rgba(245, 158, 11, 0.45)',
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 8,
-    elevation: 8,
-    zIndex: 999,
-  },
-  dynamicThemeBannerIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dynamicThemeBannerTextBox: {
-    flex: 1,
-  },
-  dynamicThemeBannerTitle: {
-    color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  dynamicThemeBannerDesc: {
-    color: '#a1a1aa',
-    fontSize: 11,
-    fontWeight: '500',
-    marginTop: 1,
-  },
-  dynamicThemeBannerUnlockBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#f59e0b',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    gap: 4,
-  },
-  dynamicThemeBannerUnlockText: {
-    color: '#000000',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  dynamicThemeBannerCloseBtn: {
-    padding: 4,
-    marginLeft: 2,
   },
   connectCardContainer: {
     position: 'absolute',

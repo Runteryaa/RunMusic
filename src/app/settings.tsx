@@ -33,8 +33,6 @@ import { resetStats } from '../services/statsDatabase';
 import { syncAppKilledPlaybackBehavior } from '../services/playerBootstrap';
 import { useTranslation, type AppLanguage } from '../services/i18n';
 import { useBackToLibrary } from '../hooks/useBackToLibrary';
-import { AdBanner } from '../components/AdBanner';
-import { showRewardedAd } from '../services/adService';
 import { useRemoteConnectStore, DEFAULT_DEVICE_NAME } from '../store/useRemoteConnectStore';
 import { usePlayerUIStore } from '../store/usePlayerUIStore';
 import { useConnectionsStore } from '../store/useConnectionsStore';
@@ -61,8 +59,6 @@ export default function SettingsScreen() {
   const updateSettings = useStore((s) => s.updateSettings);
   const preferences = useStore((s) => s.preferences);
   const updatePreferences = useStore((s) => s.updatePreferences);
-  const unlockTheme = useStore((s) => s.unlockTheme);
-  const unlockDynamicColor = useStore((s) => s.unlockDynamicColor);
   const resetPreferences = useStore((s) => s.resetPreferences);
   const hiddenTrackIds = useStore((s) => s.hiddenTrackIds);
   const unplayableTrackIds = useStore((s) => s.unplayableTrackIds);
@@ -84,7 +80,6 @@ export default function SettingsScreen() {
 
   const [isHiddenExpanded, setIsHiddenExpanded] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
-  const [isLoadingThemeAd, setIsLoadingThemeAd] = useState(false);
   const [storageKB, setStorageKB] = useState<number | null>(null);
   const openDeviceSelector = usePlayerUIStore((s) => s.openDeviceSelector);
 
@@ -457,112 +452,8 @@ export default function SettingsScreen() {
   };
 
   const handleThemePress = (item: (typeof PRESET_THEME_COLORS)[number]) => {
-    const isDefault = item.color.toLowerCase() === '#3b82f6';
-    const isUnlocked =
-      isDefault ||
-      preferences.isDevModeActive ||
-      (preferences.unlockedThemes ?? []).some(
-        (c) => c.toLowerCase() === item.color.toLowerCase()
-      );
-
-    if (isUnlocked) {
-      updatePreferences({ presetThemeColor: item.color });
-      useThemeStore.getState().applyPresetTheme(item.color);
-      return;
-    }
-
-    const themeName = t(`themes.${item.id}`) || item.label;
-    Alert.alert(
-      t('settings.unlock_theme_title'),
-      t('settings.unlock_theme_msg', { themeName }),
-      [
-        { text: t('settings.alerts.cancel'), style: 'cancel' },
-        {
-          text: t('settings.unlock_theme_btn'),
-          onPress: async () => {
-            setIsLoadingThemeAd(true);
-            try {
-              const shown = await showRewardedAd({
-                onRewarded: () => {
-                  unlockTheme(item.color);
-                  updatePreferences({ presetThemeColor: item.color });
-                  useThemeStore.getState().applyPresetTheme(item.color);
-                  setTimeout(() => {
-                    Alert.alert(
-                      '🎉 ' + t('settings.unlock_theme_title'),
-                      t('settings.theme_unlocked_success', { themeName })
-                    );
-                  }, 400);
-                },
-                onError: () => {
-                  setIsLoadingThemeAd(false);
-                  Alert.alert(
-                    t('settings.unlock_theme_title'),
-                    t('settings.theme_ad_failed')
-                  );
-                },
-                onClosed: () => {
-                  setIsLoadingThemeAd(false);
-                },
-              });
-              if (!shown) {
-                setIsLoadingThemeAd(false);
-              }
-            } catch {
-              setIsLoadingThemeAd(false);
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  const handleUnlockDynamicColor = () => {
-    Alert.alert(
-      t('settings.unlock_dynamic_theme_title'),
-      t('settings.unlock_dynamic_theme_msg'),
-      [
-        { text: t('settings.alerts.cancel'), style: 'cancel' },
-        {
-          text: t('settings.unlock_theme_btn'),
-          onPress: async () => {
-            setIsLoadingThemeAd(true);
-            try {
-              const shown = await showRewardedAd({
-                onRewarded: () => {
-                  unlockDynamicColor();
-                  const currentArtwork = useThemeStore.getState().currentArtworkUri;
-                  if (currentArtwork) {
-                    useThemeStore.getState().updateThemeFromArtwork(currentArtwork);
-                  }
-                  setTimeout(() => {
-                    Alert.alert(
-                      '🎉 ' + t('settings.unlock_dynamic_theme_title'),
-                      t('settings.dynamic_theme_unlocked_success')
-                    );
-                  }, 400);
-                },
-                onError: () => {
-                  setIsLoadingThemeAd(false);
-                  Alert.alert(
-                    t('settings.unlock_dynamic_theme_title'),
-                    t('settings.theme_ad_failed')
-                  );
-                },
-                onClosed: () => {
-                  setIsLoadingThemeAd(false);
-                },
-              });
-              if (!shown) {
-                setIsLoadingThemeAd(false);
-              }
-            } catch {
-              setIsLoadingThemeAd(false);
-            }
-          },
-        },
-      ]
-    );
+    updatePreferences({ presetThemeColor: item.color });
+    useThemeStore.getState().applyPresetTheme(item.color);
   };
 
   return (
@@ -582,9 +473,6 @@ export default function SettingsScreen() {
         </View>
         <Ionicons name="chevron-forward" size={20} color="#a1a1aa" style={{ marginLeft: 8 }} />
       </TouchableOpacity>
-
-      {/* Ad Banner - Ayarlar Başı */}
-      <AdBanner style={{ marginBottom: 12 }} />
 
       {/* ── DİL (LANGUAGE) ─────────────────────────────────────────────────── */}
       <Section
@@ -882,37 +770,19 @@ export default function SettingsScreen() {
 
       {/* ── GÖRÜNÜM ───────────────────────────────────────────────────────── */}
       <Section icon="color-palette-outline" title={t('settings.appearance_section')} theme={theme}>
-        {preferences.isDynamicColorUnlocked || preferences.isDevModeActive ? (
-          <ToggleRow
-            theme={theme}
-            label={t('settings.dynamic_color')}
-            hint={t('settings.dynamic_color_hint')}
-            value={preferences.dynamicColorFromArtwork}
-            onChange={(v) => {
-              updatePreferences({ dynamicColorFromArtwork: v });
-              if (!v) {
-                const preset = preferences.presetThemeColor || '#3b82f6';
-                useThemeStore.getState().applyPresetTheme(preset);
-              }
-            }}
-          />
-        ) : (
-          <View style={styles.dynamicColorLockedCard}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rowLabel}>{t('settings.dynamic_color')}</Text>
-              <Text style={styles.rowHint}>{t('settings.dynamic_color_hint')}</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.unlockDynamicBtn}
-              activeOpacity={0.7}
-              onPress={handleUnlockDynamicColor}>
-              <Ionicons name="sparkles" size={15} color="#f59e0b" />
-              <Text style={styles.unlockDynamicBtnText}>
-                {t('settings.unlock_dynamic_theme_btn')}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
+        <ToggleRow
+          theme={theme}
+          label={t('settings.dynamic_color')}
+          hint={t('settings.dynamic_color_hint')}
+          value={preferences.dynamicColorFromArtwork}
+          onChange={(v) => {
+            updatePreferences({ dynamicColorFromArtwork: v });
+            if (!v) {
+              const preset = preferences.presetThemeColor || '#3b82f6';
+              useThemeStore.getState().applyPresetTheme(preset);
+            }
+          }}
+        />
 
         {!preferences.dynamicColorFromArtwork && (
           <View style={styles.paletteSection}>
@@ -923,13 +793,6 @@ export default function SettingsScreen() {
             <View style={styles.paletteGrid}>
               {PRESET_THEME_COLORS.map((item) => {
                 const isSelected = (preferences.presetThemeColor || '#3b82f6') === item.color;
-                const isDefault = item.color.toLowerCase() === '#3b82f6';
-                const isUnlocked =
-                  isDefault ||
-                  preferences.isDevModeActive ||
-                  (preferences.unlockedThemes ?? []).some(
-                    (c) => c.toLowerCase() === item.color.toLowerCase()
-                  );
 
                 return (
                   <TouchableOpacity
@@ -942,16 +805,13 @@ export default function SettingsScreen() {
                         borderColor: item.color,
                         backgroundColor: `${item.color}22`,
                       },
-                      !isUnlocked && styles.paletteItemLocked,
                     ]}
                     accessibilityRole="button"
-                    accessibilityLabel={`${t(`themes.${item.id}`) || item.label} ${!isUnlocked ? `(${t('settings.theme_locked')})` : ''}`}
+                    accessibilityLabel={t(`themes.${item.id}`) || item.label}
                     accessibilityState={{ selected: isSelected }}>
                     <View style={[styles.paletteColorCircle, { backgroundColor: item.color }]}>
                       {isSelected ? (
                         <Ionicons name="checkmark" size={16} color="#ffffff" />
-                      ) : !isUnlocked ? (
-                        <Ionicons name="lock-closed" size={12} color="#ffffff" />
                       ) : null}
                     </View>
                     <Text
@@ -962,14 +822,6 @@ export default function SettingsScreen() {
                       ]}>
                       {t(`themes.${item.id}`) || item.label}
                     </Text>
-                    {!isUnlocked ? (
-                      <View style={styles.paletteLockBadge}>
-                        <Ionicons name="play" size={8} color="#f59e0b" />
-                        <Text style={styles.paletteLockBadgeText}>AD</Text>
-                      </View>
-                    ) : isDefault ? (
-                      <Text style={styles.paletteFreeText}>{t('settings.theme_free')}</Text>
-                    ) : null}
                   </TouchableOpacity>
                 );
               })}
@@ -1257,18 +1109,6 @@ export default function SettingsScreen() {
             value={Updates.channel || (Constants.expoConfig?.updates as { channel?: string } | undefined)?.channel || 'beta'}
           />
           <DetailRow
-            label={resolvedLanguage === 'tr' ? 'Reklamlar' : 'Ads'}
-            value={
-              preferences.isDevModeActive
-                ? resolvedLanguage === 'tr'
-                  ? 'Dev Modu (Kapalı)'
-                  : 'Dev Mode (Disabled)'
-                : resolvedLanguage === 'tr'
-                ? 'AdMob Test (Aktif)'
-                : 'AdMob Test (Active)'
-            }
-          />
-          <DetailRow
             label={t('common.active_bundle')}
             value={
               Updates.updateId
@@ -1311,19 +1151,7 @@ export default function SettingsScreen() {
           onPress={() => Linking.openURL(GITHUB_URL).catch(() => {})}
         />
       </Section>
-
-      {/* Ad Banner - Sayfa Sonu */}
-      <AdBanner style={{ marginTop: 8 }} />
     </ScrollView>
-
-    {isLoadingThemeAd && (
-      <View style={styles.adLoadingOverlay}>
-        <View style={styles.adLoadingCard}>
-          <ActivityIndicator size="large" color={theme.primary} />
-          <Text style={styles.adLoadingText}>{t('settings.unlock_theme_loading')}</Text>
-        </View>
-      </View>
-    )}
   </View>
   );
 }
@@ -1863,77 +1691,5 @@ const styles = StyleSheet.create({
     color: '#d4d4d8',
     fontWeight: '500',
     flex: 1,
-  },
-  paletteItemLocked: {
-    opacity: 0.9,
-    borderStyle: 'dashed',
-  },
-  paletteLockBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: 'rgba(245, 158, 11, 0.15)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    borderWidth: 0.5,
-    borderColor: 'rgba(245, 158, 11, 0.4)',
-  },
-  paletteLockBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#f59e0b',
-  },
-  paletteFreeText: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: '#71717a',
-  },
-  adLoadingOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 9999,
-  },
-  adLoadingCard: {
-    backgroundColor: '#18181b',
-    borderRadius: 16,
-    padding: 24,
-    alignItems: 'center',
-    gap: 12,
-    borderWidth: 1,
-    borderColor: '#27272a',
-    maxWidth: 240,
-  },
-  adLoadingText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  dynamicColorLockedCard: {
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#27272a',
-    gap: 12,
-  },
-  unlockDynamicBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(245, 158, 11, 0.35)',
-    borderRadius: 12,
-    paddingVertical: 11,
-    paddingHorizontal: 16,
-    alignSelf: 'flex-start',
-  },
-  unlockDynamicBtnText: {
-    color: '#f59e0b',
-    fontSize: 13,
-    fontWeight: '700',
   },
 });

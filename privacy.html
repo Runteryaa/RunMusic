@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RunMusic — Gizlilik Politikası / Privacy Policy</title>
+<meta name="description" content="RunMusic gizlilik politikası: hangi veriler cihazda kalır, hangi sınırlı veriler toplanır." />
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #09090b;
+    --card: #131316;
+    --border: #27272a;
+    --text: #f4f4f5;
+    --muted: #a1a1aa;
+    --dim: #71717a;
+    --accent: #c3c6fb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.65;
+    font-size: 15px;
+  }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 20px 80px; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: 22px; margin-bottom: 28px; }
+  h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 18px; margin: 34px 0 10px; letter-spacing: -0.01em; }
+  h3 { font-size: 15px; margin: 22px 0 6px; }
+  p, li { color: var(--text); }
+  .meta { color: var(--muted); font-size: 13px; }
+  .lede { color: var(--muted); font-size: 15px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  ul { padding-left: 20px; }
+  li { margin: 5px 0; }
+  code {
+    background: #1c1c20;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1px 5px;
+    font-size: 12.5px;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; margin: 16px 0; }
+  .nav { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; }
+  .nav a { color: var(--muted); }
+  .divider { height: 1px; background: var(--border); margin: 46px 0 34px; border: 0; }
+  footer { color: var(--dim); font-size: 12.5px; margin-top: 40px; border-top: 1px solid var(--border); padding-top: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>RunMusic — Gizlilik Politikası</h1>
+    <p class="meta">
+      Son güncelleme: <strong>8 Aralık 2026</strong> · Uygulama kimliği: <code>com.runterya.music</code> ·
+      Geliştirici: RunMusic (bireysel geliştirici)
+    </p>
+    <p class="nav">
+      <a href="#tr">Türkçe</a>
+      <a href="#en">English</a>
+      <a href="./terms.html">Kullanım Şartları / Terms</a>
+    </p>
+  </header>
+
+  <p class="lede">
+    RunMusic, cihazınızdaki müzik dosyalarını çalan <strong>çevrimdışı bir müzik oynatıcıdır</strong>.
+    Müzik kütüphaneniz, çalma geçmişiniz ve ayarlarınız cihazınızda kalır; hesap açmanız gerekmez,
+    reklam gösterilmez ve sizi takip eden bir reklam/takip yazılımı yoktur.
+    Aşağıda, uygulamanın hangi verilere eriştiğini ve neyi <em>toplamadığını</em> ayrıntılı olarak bulacaksınız.
+  </p>
+
+  <h2 id="tr">1. Özet</h2>
+  <table>
+    <thead>
+      <tr><th>Konu</th><th>Durum</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Hesap / kayıt</td><td>Yok. Hiçbir kişisel hesap bilgisi istenmez.</td></tr>
+      <tr><td>Reklam</td><td>Yok. Uygulamada reklam ağı veya reklam kimliği kullanılmaz.</td></tr>
+      <tr><td>Analitik / takip</td><td>Davranış analizi, profilleme veya üçüncü taraf takip SDK'sı yok.</td></tr>
+      <tr><td>Müzik dosyaları</td><td>Cihazda kalır. Sunucuya yüklenmez, üçüncü taraflarla paylaşılmaz.</td></tr>
+      <tr><td>Çalma geçmişi / istatistik</td><td>Cihazda (yerel veritabanı) tutulur.</td></tr>
+      <tr><td>Çökme raporları</td><td>Firebase Crashlytics ile sınırlı teknik veri toplanır (bkz. bölüm 3).</td></tr>
+      <tr><td>Veri satışı</td><td>Yok. Hiçbir veri satılmaz veya reklam amacıyla paylaşılmaz.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>2. Cihazınızda kalan veriler</h2>
+  <p>Aşağıdaki veriler yalnızca cihazınızda saklanır ve uygulamanın sunucusu yoktur:</p>
+  <ul>
+    <li>Müzik kütüphaneniz ve tarama sonuçları,</li>
+    <li>Çalma geçmişi, dinleme sayıları, istatistikler ve Wrapped verileri,</li>
+    <li>Çalma listeleri, sıra (queue), kaldığınız yer,</li>
+    <li>Parça etiketleri ve kapak düzenlemeleri,</li>
+    <li>Söz önbelleği, tema ve ses (ekolayzer/ReplayGain) ayarları,</li>
+    <li>Eklentilerden indirdiğiniz ses dosyaları,</li>
+    <li>Uygulama ayarları ve tercihleri.</li>
+  </ul>
+  <p>
+    Bunlar uygulamayı sildiğinizde cihazdan silinir. Android'in sistem yedeği açıksa, işletim sistemi
+    bu verileri kendi yedekleme hesabınıza (Google hesabınız) yedekleyebilir; bu işlem RunMusic'in
+    kontrolünde değildir ve Google'ın gizlilik politikasına tabidir.
+  </p>
+
+  <h2>3. Toplanan sınırlı teknik veriler (çökme raporları)</h2>
+  <p>
+    Uygulamanın kararlılığını ölçmek için <strong>Google Firebase Crashlytics</strong> kullanılır.
+    Yalnızca bir çökme veya yakalanmamış hata meydana geldiğinde şu teknik bilgiler Google'a iletilir:
+  </p>
+  <ul>
+    <li>Hata mesajı ve yığın izi (stack trace),</li>
+    <li>Cihaz modeli, işletim sistemi sürümü, uygulama sürümü, dil/bölge,</li>
+    <li>Çökmeyi teşhis için uygulamanın ürettiği kısa teknik olay kayıtları (hangi ekranın açık olduğu, bellek uyarısı gibi),</li>
+    <li>Firebase'in ürettiği rastgele kurulum kimliği.</li>
+  </ul>
+  <div class="card">
+    <p style="margin:0">
+      <strong>Amaç:</strong> hataları bulup düzeltmek (uygulama işlevselliği ve kararlılık).<br />
+      <strong>Paylaşım:</strong> yalnızca Google LLC (Firebase altyapı sağlayıcısı); reklam amacıyla paylaşılmaz, satılmaz.<br />
+      <strong>Saklama:</strong> Crashlytics varsayılanı olan yaklaşık 90 gün.<br />
+      <strong>Aktarım:</strong> Veriler ABD'deki Google sunucularında işlenir; standart sözleşme hükümleri kapsamında.<br />
+      <strong>Kişisel veri:</strong> Adınız, e-postanız, telefonunuz, konumunuz veya müzik dosyalarınız bu rapora dahil edilmez.<br />
+      <strong>Kapatma:</strong> Hata ayıklama (geliştirici) derlemelerinde toplama kapalıdır.
+    </p>
+  </div>
+
+  <h2>4. İnternet kullanan isteğe bağlı özellikler</h2>
+  <p>Bu özellikler yalnızca siz kullandığınızda ağa çıkar. Hiçbiri kimliğinizi uygulama sunucusuna göndermez (uygulama sunucusu yoktur).</p>
+  <table>
+    <thead>
+      <tr><th>Özellik</th><th>Gönderilen</th><th>Alıcı</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Söz arama</td>
+        <td>Parça adı + sanatçı (ve varsa süre/ISRC) sorgusu</td>
+        <td>LRCLIB, lrc.red, Genius</td>
+      </tr>
+      <tr>
+        <td>Kapak / sanatçı görseli arama</td>
+        <td>Parça adı + sanatçı sorgusu</td>
+        <td>iTunes Search API, Genius</td>
+      </tr>
+      <tr>
+        <td>Last.fm scrobbling (isteğe bağlı)</td>
+        <td>Dinlediğiniz parça bilgisi + sizin girdiğiniz API anahtarı/oturumu</td>
+        <td>Last.fm</td>
+      </tr>
+      <tr>
+        <td>ListenBrainz scrobbling (isteğe bağlı)</td>
+        <td>Dinlediğiniz parça bilgisi + sizin girdiğiniz kullanıcı belirteci</td>
+        <td>ListenBrainz</td>
+      </tr>
+      <tr>
+        <td>Eklentiler (isteğe bağlı)</td>
+        <td>Sizin eklediğiniz üçüncü taraf web sayfasıyla etkileşim</td>
+        <td>Eklentiyi yayınlayan üçüncü taraf</td>
+      </tr>
+      <tr>
+        <td>Connecto (aynı ağdaki cihazlar)</td>
+        <td>Yerel ağ üzerinden oynatma bilgisi; internete çıkmaz</td>
+        <td>Yalnızca sizin eşleştirdiğiniz cihaz</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    İnternete yapılan her istekte, herhangi bir web isteğinde olduğu gibi hedef sunucu IP adresinizi
+    teknik olarak görür. Bu veriler RunMusic tarafından saklanmaz; ilgili sağlayıcının gizlilik
+    politikasına tabidir. Last.fm ve ListenBrainz bağlantıları varsayılan olarak kapalıdır ve siz
+    kaldırmadıkça anahtarlarınız cihazda şifreli olarak (Android Keystore) saklanır.
+  </p>
+
+  <h2>5. İzinler ve kullanım amaçları</h2>
+  <table>
+    <thead>
+      <tr><th>İzin</th><th>Neden</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Ses dosyalarına erişim (<code>READ_MEDIA_AUDIO</code>)</td><td>Cihazdaki müzik dosyalarını listelemek ve çalmak.</td></tr>
+      <tr><td>Bildirimler (<code>POST_NOTIFICATIONS</code>)</td><td>Arka planda oynatma kontrollerini göstermek.</td></tr>
+      <tr><td>Ön plan hizmeti — medya oynatma</td><td>Ekran kapalıyken/başka uygulamadayken müziğin devam etmesi.</td></tr>
+      <tr><td>Bluetooth (<code>BLUETOOTH_SCAN/CONNECT/ADVERTISE</code>)</td><td>Yalnızca "Connecto" ile telefonu uzaktan kumanda olarak eşleştirmek. Konum izni istenmez.</td></tr>
+      <tr><td>Wi-Fi / ağ durumu</td><td>Aynı ağdaki cihazları bulmak (yerel ağ keşfi).</td></tr>
+      <tr><td>İnternet</td><td>Söz/kapak arama ve isteğe bağlı bağlantılar.</td></tr>
+      <tr><td>Ekranı uyanık tutma</td><td>Yalnızca söz ekranı açıkken.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    Uygulama konum, kamera, mikrofon, kişiler, takvim veya SMS verilerine erişmez. Reklam kimliği
+    (<code>AD_ID</code>) izni kaldırılmıştır.
+  </p>
+
+  <h2>6. Çocukların gizliliği</h2>
+  <p>
+    RunMusic 13 yaşın altındaki çocuklara yönelik değildir ve bilerek çocuklardan kişisel veri toplamaz.
+    Uygulama reklam göstermediği için çocuklara yönelik reklam uygulamaları kapsamında değildir.
+  </p>
+
+  <h2>7. Haklarınız (KVKK ve GDPR)</h2>
+  <p>
+    6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) m.11 ve AB Genel Veri Koruma Tüzüğü (GDPR)
+    kapsamında; işlenen verilerinize erişme, düzeltme, silinmesini isteme, işlemeye itiraz etme ve
+    sınırlandırma talep etme hakkınız vardır. Topladığımız tek veri grubu çökme raporlarıdır ve bunlar
+    kimliğinizle ilişkilendirilmez. Talepleriniz için aşağıdaki iletişim kanalını kullanabilirsiniz;
+    yanıt süresi en fazla 30 gündür.
+  </p>
+  <ul>
+    <li>Çökme raporlarının silinmesini talep edebilirsiniz (kurulum kimliği ile eşleştirilerek silinir).</li>
+    <li>Uygulamadaki tüm yerel verileri cihaz ayarlarından veya uygulamayı kaldırarak silebilirsiniz.</li>
+  </ul>
+
+  <h2>8. Değişiklikler</h2>
+  <p>
+    Bu politika güncellendiğinde bu sayfadaki "Son güncelleme" tarihi değişir. Önemli bir değişiklik
+    olması hâlinde uygulama içinde bilgilendirme yapılır.
+  </p>
+
+  <h2>9. İletişim</h2>
+  <p>
+    Veri sorumlusu: RunMusic geliştiricisi (bireysel geliştirici, Türkiye).<br />
+    İletişim: <a href="https://github.com/Runteryaa/RunMusic/issues">github.com/Runteryaa/RunMusic/issues</a>
+    <!-- YAYIN ÖNCESİ: Google Play mağaza girişindeki iletişim e-postanızı buraya da ekleyin. -->
+  </p>
+
+  <hr class="divider" />
+
+  <h2 id="en">Privacy Policy (English)</h2>
+  <p class="meta">Last updated: <strong>8 December 2026</strong> · App ID: <code>com.runterya.music</code></p>
+
+  <p class="lede">
+    RunMusic is an <strong>offline music player</strong> for audio files stored on your device. Your
+    library, listening history and settings stay on your device. There are no accounts, no ads, and no
+    advertising or tracking SDKs.
+  </p>
+
+  <h3>What stays on your device</h3>
+  <ul>
+    <li>Music library and scan results, play history, statistics and Wrapped data,</li>
+    <li>Playlists, queue and resume positions,</li>
+    <li>Track tags, artwork edits, lyrics cache, theme and audio settings,</li>
+    <li>Audio files downloaded through extensions.</li>
+  </ul>
+  <p>
+    All of it is removed when you uninstall the app. If Android system backup is enabled, the operating
+    system may back this data up to your own Google account; that is outside RunMusic's control.
+  </p>
+
+  <h3>Limited technical data we collect</h3>
+  <p>
+    We use <strong>Google Firebase Crashlytics</strong> to keep the app stable. When the app crashes or an
+    unhandled error occurs, the following technical data is sent to Google: error message and stack
+    trace, device model, OS version, app version, locale, short diagnostic breadcrumbs, and a random
+    Firebase installation ID. Purpose: crash diagnostics and app stability. Shared only with Google LLC
+    as our infrastructure provider — never sold or used for advertising. Retained for about 90 days.
+    Processed in the United States under standard contractual clauses. Your name, email, phone, location
+    and audio files are never included.
+  </p>
+
+  <h3>Optional online features</h3>
+  <p>
+    Lyrics search sends only the track title and artist to LRCLIB, lrc.red and Genius. Artwork/artist
+    image search sends the track title and artist to the iTunes Search API and Genius. Optional Last.fm
+    and ListenBrainz scrobbling sends the track you played plus the credentials you entered, and is off by
+    default; credentials are stored encrypted with the Android Keystore. Extensions load third-party web
+    pages that you add yourself and are governed by those providers' policies. Connecto works only on
+    your local network and never leaves it. As with any web request, the destination server technically
+    sees your IP address; RunMusic does not store it.
+  </p>
+
+  <h3>Permissions</h3>
+  <ul>
+    <li><code>READ_MEDIA_AUDIO</code> — find and play your audio files.</li>
+    <li><code>POST_NOTIFICATIONS</code>, media-playback foreground service — playback controls in the background.</li>
+    <li>Bluetooth scan/connect/advertise — pair a phone as a remote control (Connecto). No location permission is requested.</li>
+    <li>Wi-Fi/network state — discover devices on the same network.</li>
+    <li>Internet — lyrics/artwork lookup and optional connections.</li>
+    <li>Keep screen awake — only while the lyrics screen is open.</li>
+  </ul>
+  <p>We do not access location, camera, microphone, contacts, calendar or SMS. The advertising ID permission is removed.</p>
+
+  <h3>Children</h3>
+  <p>RunMusic is not directed to children under 13 and does not knowingly collect personal data from children.</p>
+
+  <h3>Your rights</h3>
+  <p>
+    Under the Turkish Personal Data Protection Law (KVKK, art. 11) and the GDPR you may request access,
+    correction, erasure, restriction or object to processing. The only data we collect is non-identifying
+    crash diagnostics. Contact us below; we respond within 30 days. You can delete all local data at any
+    time by clearing app storage or uninstalling the app.
+  </p>
+
+  <h3>Contact</h3>
+  <p>
+    Data controller: the RunMusic developer (individual developer, Türkiye).<br />
+    Contact: <a href="https://github.com/Runteryaa/RunMusic/issues">github.com/Runteryaa/RunMusic/issues</a>
+  </p>
+
+  <footer>
+    RunMusic · <a href="./terms.html">Kullanım Şartları / Terms of Use</a>
+  </footer>
+</main>
+</body>
+</html>

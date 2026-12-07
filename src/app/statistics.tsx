@@ -55,7 +55,7 @@ import { startPlaybackFromLibrary } from '../services/queueController';
 import { useThemeStore } from '../store/useThemeStore';
 import { useStore } from '../store/useStore';
 import { TrackArtwork } from '../components/TrackArtwork';
-import { AdBanner } from '../components/AdBanner';
+
 import { HourAreaChart, ShareRing, WeekdayBarChart } from '../components/ui/StatsCharts';
 import { cleanTrackFields } from '../services/displayNames';
 import { loadArtistImages, normalizeArtistKey } from '../services/artistImages';
@@ -769,9 +769,6 @@ export default function StatisticsScreen() {
         >
           {activeTab === 'overview' ? (
             <>
-              {/* Ad Banner - Sayfa Başı */}
-              <AdBanner style={{ marginBottom: 12 }} />
-
               {/* RunMusic Wrapped girişi */}
               <TouchableOpacity
                 style={[styles.wrappedCard, { borderColor: `${theme.primary}55` }]}
@@ -1065,16 +1062,10 @@ export default function StatisticsScreen() {
                   <Text style={styles.emptyText}>{t('stats.no_data')}</Text>
                 )}
               </View>
-
-              {/* Ad Banner - Sayfa Sonu */}
-              <AdBanner style={{ marginTop: 8 }} />
             </>
           ) : (
             /* History Tab */
             <View style={styles.section}>
-              {/* Ad Banner - Geçmiş Başı */}
-              <AdBanner style={{ marginBottom: 12 }} />
-
               <View style={styles.historyHeaderRow}>
                 <Text style={styles.sectionTitle}>
                   {t('stats.listening_history')}
@@ -1093,9 +1084,6 @@ export default function StatisticsScreen() {
                     return (
                       <React.Fragment key={`hist-${item.played_at}-${idx}`}>
                         {renderTrackItem(item.track_id, subtitle, undefined, `hist-${item.played_at}-${idx}`, item)}
-                        {(idx + 1) % 15 === 0 && idx !== recentHistory.length - 1 ? (
-                          <AdBanner style={{ marginVertical: 6 }} />
-                        ) : null}
                       </React.Fragment>
                     );
                   })}
@@ -1127,9 +1115,6 @@ export default function StatisticsScreen() {
                   {t('stats.history_empty')}
                 </Text>
               )}
-
-              {/* Ad Banner - Geçmiş Sonu (Yalnızca 20 ve üzeri geçmiş kaydı varsa) */}
-              {recentHistory.length >= 20 && <AdBanner style={{ marginTop: 8 }} />}
             </View>
           )}
         </ScrollView>

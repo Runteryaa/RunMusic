@@ -27,7 +27,7 @@ import { useIsAppActive } from '../hooks/useIsAppActive';
 import { useResilientActiveTrack } from '../hooks/useResilientActiveTrack';
 import { initSleepTimerService } from '../store/useSleepTimerStore';
 import { useTranslation, t } from '../services/i18n';
-import { initAdService } from '../services/adService';
+
 import { startNetworkMonitoring } from '../services/networkStatus';
 import { initCrashReporting, installGlobalErrorHandler, logBreadcrumb } from '../services/crashReporting';
 import * as Font from 'expo-font';
@@ -639,7 +639,6 @@ export default function TabLayout() {
         console.warn('Font load notice:', fontErr);
       });
       initSleepTimerService();
-      initAdService().catch((adErr) => console.warn('Ad service init notice:', adErr));
       // İstatistik şemasını ilk çalmadan önce hazırla; eski/yarım kalmış
       // veritabanları da böylece açılışta onarılır.
       initStatsDB().catch((statsErr) => console.warn('Stats DB init notice:', statsErr));

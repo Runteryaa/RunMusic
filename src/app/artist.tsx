@@ -20,7 +20,7 @@ import { EditTrackModal, type EditTrackTarget } from '../components/EditTrackMod
 import { useStore, type TrackMetadata } from '../store/useStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { TrackArtwork } from '../components/TrackArtwork';
-import { AdBanner } from '../components/AdBanner';
+
 import {
   getHistoryInRangeForArtists,
   getHistoryInRangeForUnassignedArtist,
@@ -1068,9 +1068,7 @@ export default function ArtistScreen() {
           <Text style={[styles.emptyText, { paddingHorizontal: 16 }]}>{t('artist.no_songs')}</Text>
         }
         ListFooterComponent={
-          <View style={{ paddingBottom: insets.bottom + 110 }}>
-            <AdBanner style={{ marginTop: 12 }} />
-          </View>
+          <View style={{ paddingBottom: insets.bottom + 110 }} />
         }
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
