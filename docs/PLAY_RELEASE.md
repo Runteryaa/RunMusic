@@ -79,9 +79,11 @@ selfie) gerekir: <https://support.google.com/googleplay/android-developer/answer
 
 ## 3. Türkiye'ye özgü yükümlülükler
 
-- **KVKK (6698):** Uygulama veri işlediği için **aydınlatma metni** yayımlamak zorunludur.
-  `privacy.html` bu metni içerir (veri sorumlusu, amaç, aktarım, saklama, m.11 hakları).
-  Çökme raporları için hukuki dayanak: **meşru menfaat** (uygulama güvenliği/kararlılığı).
+- **KVKK (6698):** Uygulama sınırlı da olsa veri işlediği için **aydınlatma metni**
+  yayımlamak zorunludur. Ayrı `kvkk.html` sayfası bu metni içerir (veri sorumlusu,
+  işlenen veriler, amaç, hukuki sebep, aktarım, saklama, m.11 hakları, başvuru yöntemi).
+  Çökme raporları için hukuki dayanak: **meşru menfaat** (KVKK m.5/2-f).
+  Metne uygulamadan da erişilir: **Ayarlar → Yasal → KVKK Aydınlatma Metni**.
 - **VERBİS:** Veri Sorumluları Sicili'ne kayıt, çalışan sayısı ve yıllık gelir eşiklerine
   bağlıdır. Bireysel geliştirici bu eşiklerin altında olduğundan **kayıt gerekmez**;
   yine de aydınlatma metni zorunludur.
@@ -153,21 +155,39 @@ hassas izin olarak değerlendirmez.
 > sayede tek ve basit yoldan çalışıyor.
 
 ### Yasal metinler
-- `privacy.html` — gizlilik politikası (TR + EN), Play'e verilecek **genel URL**:
+- `privacy.html` — gizlilik politikası (TR + EN):
   `https://runteryaa.github.io/RunMusic/privacy.html`
+- `kvkk.html` — KVKK aydınlatma metni (TR + EN özet):
+  `https://runteryaa.github.io/RunMusic/kvkk.html`
 - `terms.html` — kullanım şartları (TR + EN):
   `https://runteryaa.github.io/RunMusic/terms.html`
 - `PRIVACY_POLICY.md` — özet + yayın kontrol listesi (asıl metin HTML'de).
 - `STORE_LISTING.md` — mağaza metinleri, veri güvenliği ve içerik derecelendirme yanıtları.
 
-### Yayın öncesi kalan iki iş (senin tarafında)
-1. `privacy.html` ve `terms.html` içindeki **iletişim** bölümüne gerçek e-posta adresini ekle
-   (HTML'de `YAYIN ÖNCESİ` yorumuyla işaretli).
-2. Sayfaları yayına al:
+**Veri sorumlusu:** Runterya (bireysel geliştirici) · Ankara, Türkiye ·
+`runterya@proton.me` (her üç metinde de aynı bilgiler yazılı).
+
+### Uygulama içi erişim
+Mağaza politikası gereği metinlerin web'de yayımlanması yeterlidir; ancak kullanıcı
+uygulamadan çıkmadan okuyabilsin diye **Ayarlar → Yasal** bölümü eklendi
+(`src/app/settings.tsx`):
+
+- Gizlilik Politikası → `privacy.html`
+- KVKK Aydınlatma Metni → `kvkk.html`
+- Kullanım Şartları → `terms.html`
+- İletişim → `mailto:runterya@proton.me`
+
+Sayfalar `expo-web-browser` (`openBrowserAsync`, page-sheet) ile uygulama içinde açılır.
+Bu bölüm yalnızca JS değişikliğidir; OTA ile yayınlanabilir.
+
+### Yayın öncesi kalan iş (senin tarafında)
+1. Sayfaları yayına al (içerik değiştiyse):
    ```bash
    gh workflow run pages.yml
    ```
-   Ardından iki URL'nin de tarayıcıda açıldığını doğrula (404 olmamalı).
+   Ardından üç URL'nin de tarayıcıda açıldığını doğrula (404 olmamalı):
+   `/privacy.html`, `/kvkk.html`, `/terms.html`.
+2. Play Console → Mağaza girişi → **İletişim e-postası**: `runterya@proton.me`.
 
 ---
 

@@ -76,9 +76,10 @@ RunMusic ile müziğiniz her zaman yanınızda.
 - **Etiketler:** müzik çalar, yerel müzik, sözler, ekolayzer, çalma listesi
 
 ### İletişim
-- **E-posta:** *(kendi e-posta adresiniz — zorunlu)*
+- **E-posta:** runterya@proton.me
 - **Web sitesi:** https://github.com/Runteryaa/RunMusic
 - **Gizlilik politikası:** https://runteryaa.github.io/RunMusic/privacy.html
+- **KVKK aydınlatma metni:** https://runteryaa.github.io/RunMusic/kvkk.html
 
 ---
 
@@ -149,9 +150,10 @@ Your music, always with you.
 - **Tags:** music player, offline player, lyrics, equalizer, playlist
 
 ### Contact
-- **Email:** *(your own address — required)*
+- **Email:** runterya@proton.me
 - **Website:** https://github.com/Runteryaa/RunMusic
 - **Privacy policy:** https://runteryaa.github.io/RunMusic/privacy.html
+- **KVKK notice (Turkish):** https://runteryaa.github.io/RunMusic/kvkk.html
 
 ---
 
@@ -182,7 +184,7 @@ Ekran görüntülerinde **üçüncü taraf marka/logo ve indirilen içerik adı 
 | Uygulama kullanıcı verisi topluyor mu? | **Evet** |
 | Toplanan veri türleri | **Çökme günlükleri**, **Uygulama bilgileri ve performansı**, **Cihaz veya diğer kimlikler** |
 | Veriler şifreli olarak aktarılıyor mu? | **Evet** (HTTPS) |
-| Kullanıcı verilerinin silinmesini talep edebilir mi? | **Evet** — GitHub üzerinden talep; kurulum kimliğiyle eşleştirilerek silinir |
+| Kullanıcı verilerinin silinmesini talep edebilir mi? | **Evet** — `runterya@proton.me` adresine e-posta; kayıt, uygulama sürümü ve çökme tarihi ile eşleştirilerek silinir |
 | Veri paylaşılıyor mu? | **Hayır** (yalnızca altyapı sağlayıcısı Google Firebase, işleyen sıfatıyla) |
 | Amaç | **Uygulama işlevselliği** ve **Analitik** (yalnızca çökme teşhisi) |
 | Reklam veya pazarlama amacıyla kullanım | **Hayır** |

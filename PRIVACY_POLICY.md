@@ -3,15 +3,27 @@
 **Yayımlanan sürüm (Google Play'de bağlantı olarak kullanılacak):**
 https://runteryaa.github.io/RunMusic/privacy.html
 
+**KVKK Aydınlatma Metni:** https://runteryaa.github.io/RunMusic/kvkk.html
+
 **Kullanım Şartları:** https://runteryaa.github.io/RunMusic/terms.html
 
-Bu dosya yalnızca yönlendirme ve özet amaçlıdır. **Tek doğru kaynak `privacy.html`**
-dosyasıdır; politika metnini değiştirirken orayı düzenleyin (aynı metin hem Türkçe
-hem İngilizce olarak o sayfada duruyor), sonra değişikliği yayına alın:
+Bu dosya yalnızca yönlendirme ve özet amaçlıdır. **Tek doğru kaynak `privacy.html`,
+`kvkk.html` ve `terms.html`** dosyalarıdır; metinleri değiştirirken orayı düzenleyin
+(aynı metin hem Türkçe hem İngilizce olarak o sayfalarda duruyor), sonra değişikliği
+yayına alın:
 
 ```bash
 gh workflow run pages.yml
 ```
+
+## Veri sorumlusu
+
+| Alan | Değer |
+|---|---|
+| Ad | Runterya (bireysel geliştirici) |
+| Adres | Ankara, Türkiye |
+| E-posta | runterya@proton.me |
+| Uygulama | RunMusic (`com.runterya.music`) |
 
 ## Özet
 
@@ -24,13 +36,21 @@ gh workflow run pages.yml
 | Çökme raporları | Firebase Crashlytics (teknik veri, ~90 gün) |
 | İsteğe bağlı ağ özellikleri | Söz/kapak arama, Last.fm, ListenBrainz, eklentiler |
 | Veri satışı | Yok |
+| VERBİS kaydı | Gerekmiyor (eşik altı) |
+
+## Uygulama içinde erişim
+
+Metinler uygulama içinden de açılır: **Ayarlar → Yasal**
+(Gizlilik Politikası, KVKK Aydınlatma Metni, Kullanım Şartları, İletişim).
+Bağlantılar `expo-web-browser` ile uygulama içi sayfa olarak gösterilir.
 
 ## Yayın öncesi kontrol
 
-- [ ] `privacy.html` ve `terms.html` içindeki iletişim bölümüne gerçek e-posta adresini ekle
-      (şu an GitHub Issues bağlantısı var).
-- [ ] Google Play Console → Mağaza girişi → **İletişim e-postası** alanını doldur.
-- [ ] Pages yayınını çalıştır ve iki sayfanın da açıldığını doğrula.
+- [x] `privacy.html`, `kvkk.html` ve `terms.html` içindeki iletişim bölümlerinde
+      gerçek e-posta (`runterya@proton.me`) ve adres (Ankara, Türkiye) yazılı.
+- [ ] Google Play Console → Mağaza girişi → **İletişim e-postası** alanına
+      `runterya@proton.me` yaz (Play Console'a giriş yapmadan bu adım yapılamaz).
+- [ ] Pages yayınını çalıştır ve üç sayfanın da açıldığını doğrula.
 - [ ] Play Console → **Veri güvenliği** formunu `STORE_LISTING.md` içindeki yanıtlarla doldur.
 
 Ayrıntılı Play yayın adımları: [`docs/PLAY_RELEASE.md`](docs/PLAY_RELEASE.md)

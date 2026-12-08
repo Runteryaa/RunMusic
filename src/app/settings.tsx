@@ -17,6 +17,7 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import TrackPlayer from 'react-native-track-player';
 import { Ionicons } from '@expo/vector-icons';
 import * as Updates from 'expo-updates';
+import * as WebBrowser from 'expo-web-browser';
 import Constants from 'expo-constants';
 import { APP_VERSION, NATIVE_APP_VERSION, NATIVE_BUILD_VERSION, RUNTIME_VERSION } from '../constants/version';
 import { useStore, DEFAULT_PREFERENCES, type DefaultPlaybackMode } from '../store/useStore';
@@ -40,6 +41,20 @@ import { ConnectionsSection } from '../components/connections/ConnectionsSection
 import { LibraryToolsSection } from '../components/settings/LibraryToolsSection';
 
 const GITHUB_URL = 'https://github.com/Runteryaa/RunMusic';
+const PRIVACY_URL = 'https://runteryaa.github.io/RunMusic/privacy.html';
+const TERMS_URL = 'https://runteryaa.github.io/RunMusic/terms.html';
+const KVKK_URL = 'https://runteryaa.github.io/RunMusic/kvkk.html';
+const CONTACT_EMAIL = 'runterya@proton.me';
+
+/** Yasal metinleri uygulama içinde açar; tarayıcı yoksa sistem tarayıcısına devreder. */
+function openLegalPage(url: string) {
+  WebBrowser.openBrowserAsync(url, {
+    presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET,
+    controlsColor: '#c3c6fb',
+  }).catch(() => {
+    Linking.openURL(url).catch(() => {});
+  });
+}
 
 const SORT_OPTIONS: SortOption[] = [
   'name_asc',
@@ -1149,6 +1164,42 @@ export default function SettingsScreen() {
           value="Runteryaa/RunMusic"
           icon="logo-github"
           onPress={() => Linking.openURL(GITHUB_URL).catch(() => {})}
+        />
+      </Section>
+
+      {/* ── YASAL ─────────────────────────────────────────────────────────── */}
+      <Section
+        icon="shield-checkmark-outline"
+        title={t('settings.legal_section')}
+        subtitle={t('settings.legal_subtitle')}
+        theme={theme}>
+        <ActionRow
+          theme={theme}
+          label={t('settings.privacy_policy')}
+          hint={t('settings.privacy_policy_hint')}
+          icon="document-text-outline"
+          onPress={() => openLegalPage(PRIVACY_URL)}
+        />
+        <ActionRow
+          theme={theme}
+          label={t('settings.kvkk_notice')}
+          hint={t('settings.kvkk_notice_hint')}
+          icon="shield-outline"
+          onPress={() => openLegalPage(KVKK_URL)}
+        />
+        <ActionRow
+          theme={theme}
+          label={t('settings.terms_of_use')}
+          hint={t('settings.terms_of_use_hint')}
+          icon="reader-outline"
+          onPress={() => openLegalPage(TERMS_URL)}
+        />
+        <ActionRow
+          theme={theme}
+          label={t('settings.contact')}
+          value={CONTACT_EMAIL}
+          icon="mail-outline"
+          onPress={() => Linking.openURL(`mailto:${CONTACT_EMAIL}`).catch(() => {})}
         />
       </Section>
     </ScrollView>
