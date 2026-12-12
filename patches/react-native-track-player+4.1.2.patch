@@ -1,8 +1,40 @@
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
-index b2409a0..b26ed4e 100644
+index b2409a0..9b83e34 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/module/MusicModule.kt
-@@ -251,7 +251,7 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -50,10 +50,27 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+ 
+     override fun onServiceConnected(name: ComponentName, service: IBinder) {
+         scope.launch {
+-            // If a binder already exists, don't get a new one
+-            if (!::musicService.isInitialized) {
+-                val binder: MusicService.MusicBinder = service as MusicService.MusicBinder
+-                musicService = binder.service
++            /*
++             * RunMusic düzeltmesi: servis örneği değiştiyse YENİ örneğe bağlan.
++             *
++             * Eski kod yalnızca `musicService` hiç atanmamışsa bağlanıyordu.
++             * Android, bağlı bir servisi (ör. uzun süre arka planda kalan
++             * uygulamada bellek/batarya tasarrufu nedeniyle) geri kazanıp
++             * yeniden oluşturduğunda `onServiceDisconnected` → `onServiceConnected`
++             * sırası gelir; `musicService` alanı hâlâ ESKİ (yok edilmiş) örneği
++             * gösterir. Bu durumda:
++             *   - yeni örnekte `setupPlayer()` hiç çağrılmaz (oynatıcısı yok),
++             *   - tüm JS çağrıları yok edilmiş ExoPlayer üzerinde çalışır.
++             * Sonuç: oynatma başlar gibi olur, 1-2 saniye içinde kendiliğinden
++             * susar ve uygulama tamamen kapatılıp açılana kadar düzelmez.
++             *
++             * Aynı örnek için `setupPlayer()` zaten kendi içinde idempotent,
++             * fakat gereksiz yere çağırmamak için kimlik karşılaştırması yapılır.
++             */
++            val binder: MusicService.MusicBinder = service as MusicService.MusicBinder
++            val connectedService = binder.service
++            if (!::musicService.isInitialized || musicService !== connectedService) {
++                musicService = connectedService
+                 musicService.setupPlayer(playerOptions)
+                 playerSetUpPromise?.resolve(null)
+             }
+@@ -251,7 +268,7 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
      }
  
      @ReactMethod
@@ -11,7 +43,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          val options = Arguments.toBundle(data)
-@@ -261,10 +261,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -261,10 +278,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -24,7 +56,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          try {
-@@ -282,10 +282,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -282,10 +299,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          } catch (exception: Exception) {
              rejectWithException(callback, exception)
          }
@@ -37,7 +69,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
          if (data == null) {
              callback.resolve(null)
-@@ -298,17 +298,17 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -298,17 +315,17 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          } else {
              callback.reject("invalid_track_object", "Track was not a dictionary type")
          }
@@ -59,7 +91,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
          val inputIndexes = Arguments.toList(data)
          if (inputIndexes != null) {
-@@ -328,10 +328,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -328,10 +345,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
              musicService.remove(indexes)
          }
          callback.resolve(null)
@@ -72,7 +104,7 @@ index b2409a0..b26ed4e 100644
          scope.launch {
              if (verifyServiceBoundOrReject(callback)) return@launch
  
-@@ -346,9 +346,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -346,9 +363,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
                  callback.resolve(null)
              }
          }
@@ -84,7 +116,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          if (musicService.tracks.isEmpty())
-@@ -361,10 +362,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -361,10 +379,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -97,7 +129,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          if (musicService.tracks.isEmpty())
-@@ -372,18 +373,18 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -372,18 +390,18 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
  
          musicService.clearNotificationMetadata()
          callback.resolve(null)
@@ -120,7 +152,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skip(index)
-@@ -393,10 +394,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -393,10 +411,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -133,7 +165,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skipToNext()
-@@ -406,10 +407,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -406,10 +424,10 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -146,7 +178,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          musicService.skipToPrevious()
-@@ -419,147 +420,191 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -419,147 +437,191 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          }
  
          callback.resolve(null)
@@ -379,7 +411,7 @@ index b2409a0..b26ed4e 100644
          if (verifyServiceBoundOrReject(callback)) return@launch
  
          try {
-@@ -569,61 +614,76 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
+@@ -569,61 +631,76 @@ class MusicModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaM
          } catch (exception: Exception) {
              rejectWithException(callback, exception)
          }

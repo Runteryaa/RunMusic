@@ -20,6 +20,7 @@ import { ensureActiveTrackArtwork } from '../services/activeTrackArtwork';
 import { useWidgetUpdater } from '../hooks/useWidgetUpdater';
 import { usePlayTracker } from '../hooks/usePlayTracker';
 import { useResumePositions } from '../hooks/useResumePositions';
+import { usePlayerHealthCheck } from '../hooks/usePlayerHealthCheck';
 import { useStartupUpdateCheck } from '../hooks/useStartupUpdateCheck';
 import { useScrobbler } from '../hooks/useScrobbler';
 import { useMemoryDiagnostics } from '../hooks/useMemoryDiagnostics';
@@ -116,6 +117,7 @@ function PlayerSideEffects() {
   useWidgetUpdater();
   usePlayTracker();
   useResumePositions();
+  usePlayerHealthCheck();
   useStartupUpdateCheck();
   useScrobbler();
   useMemoryDiagnostics();

@@ -5,6 +5,8 @@ import { useOptimisticPlayerStore } from '../store/useOptimisticPlayerStore';
 import { saveQueueSnapshot } from './playbackStorage';
 import { toPlayableTrack, toPlayableTracks } from './playbackUri';
 import { getPlayCountsMap } from './statsDatabase';
+import { recordEvent } from './memoryDiagnostics';
+import { requestPlayerRepair } from './playerRepairBridge';
 import {
   buildPlayOrder,
   buildQueueRows,
@@ -1657,14 +1659,96 @@ export function clearSessionFailedTracks(): void {
 
 let errorHandlingQueue = Promise.resolve();
 
+/** Aynı anda yalnızca tek bir köprü onarımı çalışsın. */
+let bridgeRecoveryInFlight = false;
+let bridgeRecoveryWindowStart = 0;
+let bridgeRecoveryAttempts = 0;
+const BRIDGE_RECOVERY_WINDOW_MS = 60_000;
+const BRIDGE_RECOVERY_MAX_ATTEMPTS = 3;
+
+/** Hatayı tek satırda tanımlar (tanılama günlüğü + köprü kaybı tespiti). */
+function describePlaybackError(error: unknown): string {
+  if (error == null) return 'none';
+  if (typeof error === 'string') return error;
+  if (typeof error === 'object') {
+    const candidate = error as { code?: unknown; message?: unknown };
+    const code = typeof candidate.code === 'string' ? candidate.code : '';
+    const message = typeof candidate.message === 'string' ? candidate.message : '';
+    const merged = [code, message].filter(Boolean).join(' ');
+    if (merged) return merged;
+  }
+  try {
+    return String(error);
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Native köprünün koptuğunu bildiren hatalar.
+ *
+ * Android tarafı servis bağlı değilken `player_not_initialized` ile reddeder.
+ * Bu, parçanın bozuk olduğu anlamına GELMEZ: uzun süre arka planda kalan
+ * uygulamada Android bağlı arka plan servisini geri kazanıp yeniden
+ * oluşturabiliyor. Böyle bir hatada parçayı "çalınamaz" işaretlemek kütüphaneyi
+ * haksız yere kirletir ve sorunu çözmez; doğru davranış oynatıcıyı yeniden
+ * kurmaktır.
+ */
+function isPlayerBridgeLossError(error: unknown): boolean {
+  const text = describePlaybackError(error).toLowerCase();
+  return text.includes('player_not_initialized') || text.includes('not initialized');
+}
+
 async function processPlaybackError(
   error?: unknown,
   failedTrackHint?: Track | QueueTrack | null,
   failedIndexHint?: number
 ): Promise<void> {
   try {
+    const errorSummary = describePlaybackError(error);
+
+    /*
+     * Köprü kaybı: parça değil oynatıcı sorunlu. Oynatıcıyı yeniden kur,
+     * kuyruğu anlık görüntüden geri yükle ve bir kez çalmayı dene. Parça
+     * "çalınamaz" olarak İŞARETLENMEZ; aksi halde tek bir servis geri kazanımı
+     * tüm kütüphaneyi lekeleyebilir.
+     */
+    if (isPlayerBridgeLossError(error)) {
+      recordEvent('playback-error', `bridge-loss: ${errorSummary}`);
+
+      if (bridgeRecoveryInFlight) return;
+      const now = Date.now();
+      if (now - bridgeRecoveryWindowStart > BRIDGE_RECOVERY_WINDOW_MS) {
+        bridgeRecoveryWindowStart = now;
+        bridgeRecoveryAttempts = 0;
+      }
+      if (bridgeRecoveryAttempts >= BRIDGE_RECOVERY_MAX_ATTEMPTS) {
+        recordEvent('playback-error', 'bridge-loss-unrecovered');
+        try {
+          await TrackPlayer.pause();
+        } catch {
+          // Köprü hâlâ ölü olabilir; yoksay.
+        }
+        return;
+      }
+      bridgeRecoveryAttempts += 1;
+
+      bridgeRecoveryInFlight = true;
+      try {
+        const recovered = await requestPlayerRepair();
+        recordEvent('playback-recover', recovered ? 'ok' : 'failed');
+        if (recovered) {
+          await TrackPlayer.play().catch(() => {});
+        }
+      } finally {
+        bridgeRecoveryInFlight = false;
+      }
+      return;
+    }
+
     const queue = await TrackPlayer.getQueue();
     if (!queue || queue.length === 0) {
+      recordEvent('playback-error', `empty-queue: ${errorSummary}`);
       await TrackPlayer.pause();
       return;
     }
@@ -1712,6 +1796,7 @@ async function processPlaybackError(
     // Şarkıyı sessizce çalınamaz ve gizli olarak işaretle (kütüphaneden anında kalkar)
     if (idToMark) {
       store.markTrackUnplayable(idToMark);
+      recordEvent('playback-unplayable', `${idToMark}: ${errorSummary}`);
     }
 
     // Başarısız olan parçanın kuyruktaki tam indeksini belirle
@@ -1744,6 +1829,7 @@ async function processPlaybackError(
     // Güvenlik Önlemi: Kuyruk tükendi veya tüm parçalar bozuksa sonsuz döngüye girmeden dur
     if (nextPlayableIndex === -1) {
       console.warn('[queueController] Kuyruk tükendi veya çalınabilir parça kalmadı. Oynatma durduruluyor.');
+      recordEvent('playback-error', `no-playable-next: ${errorSummary}`);
       await TrackPlayer.pause();
       return;
     }

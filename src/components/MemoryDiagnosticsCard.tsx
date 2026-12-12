@@ -117,8 +117,8 @@ export function MemoryDiagnosticsCard({
     <View>
       <Text style={styles.hint}>
         {tr
-          ? 'Uzun arka plan çalma sonrası çökme olursa bu günlüğü paylaş. Örnekler dakikada bir, bileşen sayaçları her render’da güncellenir.'
-          : 'If the app crashes after long background playback, share this log. Samples are taken once per minute; component counters update on every render.'}
+          ? 'Uzun arka plan çalma sonrası bir sorun olursa bu günlüğü paylaş. Örnekler dakikada bir, oynatma olayları anında kaydedilir.'
+          : 'If a playback problem appears after long background use, share this log. Samples are taken once per minute; playback events are recorded instantly.'}
       </Text>
 
       <View style={styles.summaryRow}>
@@ -172,6 +172,24 @@ export function MemoryDiagnosticsCard({
               [{formatTime(sample.at)}] {sample.appState} heap={formatBytes(sample.jsHeapSize)}{' '}
               alloc={formatBytes(sample.jsAllocatedBytes)} lib={String(sample.extra.library ?? '-')}{' '}
               q={String(sample.extra.queue ?? '-')}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      {/*
+        Oynatma olayları: hata işleyicisinin hangi kararı verdiğini gösterir
+        (köprü kaybı, çalınamaz işaretleme, sıradaki parçaya atlama). Servis
+        geri kazanımı sonrası "şarkı 1-2 saniye çalıp susuyor" sorununun hangi
+        dala düştüğünü kullanıcı buradan paylaşabilir.
+      */}
+      {snapshot.events.length > 0 ? (
+        <View style={styles.logBox}>
+          <Text style={styles.logTitle}>{tr ? 'Olaylar' : 'Events'}</Text>
+          {snapshot.events.slice(-12).map((event, index) => (
+            <Text key={`${event.at}-${index}`} style={styles.logLine} numberOfLines={2}>
+              [{formatTime(event.at)}] {event.name}
+              {event.detail ? `: ${event.detail}` : ''}
             </Text>
           ))}
         </View>
@@ -296,6 +314,13 @@ const styles = StyleSheet.create({
     fontSize: 9,
     lineHeight: 13,
     fontVariant: ['tabular-nums'],
+  },
+  logTitle: {
+    color: '#d4d4d8',
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    marginBottom: 4,
   },
   actionsRow: {
     flexDirection: 'row',

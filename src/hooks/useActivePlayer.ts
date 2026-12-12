@@ -22,6 +22,7 @@ import { parseAnySyncedLyrics, getLyricsCacheKeys, type LyricLine } from '../ser
 import type { RemoteTrackSummary, RemoteLyricsSummary } from '../services/remote/remoteTypes';
 import { useResilientActiveTrack } from './useResilientActiveTrack';
 import { useResilientIsPlaying, readNativePlaying } from './useResilientIsPlaying';
+import { ensurePlayerReady, restoreQueueIfNeeded } from '../services/playerBootstrap';
 
 export interface ActivePlayerState {
   isRemote: boolean;
@@ -217,6 +218,9 @@ export function useActivePlayer(): ActivePlayerState {
   // ==========================================
   const localPlay = useCallback(async () => {
     try {
+      // Native oynatıcı yok edilmişse (servis geri kazanımı) yeniden kurulur.
+      await ensurePlayerReady();
+      await restoreQueueIfNeeded();
       await TrackPlayer.play();
     } catch (err) {
       console.warn('[useActivePlayer] localPlay error:', err);
@@ -245,6 +249,10 @@ export function useActivePlayer(): ActivePlayerState {
       if (actuallyPlaying) {
         await TrackPlayer.pause();
       } else {
+        // Native oynatıcı yok edilmişse (servis geri kazanımı) yeniden kurulur;
+        // aksi halde `play()` sessizce başarısız olur ve ikon "oynat"ta kalır.
+        await ensurePlayerReady();
+        await restoreQueueIfNeeded();
         await TrackPlayer.play();
       }
     } catch (err) {
@@ -255,6 +263,7 @@ export function useActivePlayer(): ActivePlayerState {
 
   const localSkipNext = useCallback(async () => {
     try {
+      await ensurePlayerReady();
       const queue = await TrackPlayer.getQueue();
       const activeTrack = await TrackPlayer.getActiveTrack().catch(() => null);
       const activeKey = trackKey(activeTrack || localActiveTrack);
@@ -310,6 +319,7 @@ export function useActivePlayer(): ActivePlayerState {
 
   const localSkipPrevious = useCallback(async (options?: { restartCurrent?: boolean }) => {
     try {
+      await ensurePlayerReady();
       // `restartCurrent: false` (mini oynatıcıda geri kaydırma) konumdan
       // bağımsız olarak önceki parçaya geçmeli; buradaki "3 saniyeden sonra
       // başa sar" kısayolu yalnızca normal "geri" düğmesi için geçerlidir.

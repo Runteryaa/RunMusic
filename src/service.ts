@@ -1,7 +1,7 @@
 import { AppState } from 'react-native';
 import TrackPlayer, { Event, State } from 'react-native-track-player';
 import { saveLastPlayback, updateQueueSnapshotActiveIndex } from './services/playbackStorage';
-import { restoreQueueIfNeeded } from './services/playerBootstrap';
+import { restoreQueueIfNeeded, ensurePlayerReady } from './services/playerBootstrap';
 import {
   recordTrackToHistory,
   skipToPreviousTrack,
@@ -77,6 +77,9 @@ export default async function playbackService() {
       return;
     }
     try {
+      // Native oynatıcı yok edilmişse (Android bağlı servisi geri kazandığında)
+      // bildirimden gelen "oynat" da sessizce başarısız oluyordu.
+      await ensurePlayerReady();
       await restoreQueueIfNeeded();
       await TrackPlayer.play();
     } catch (e) {
@@ -401,6 +404,7 @@ export default async function playbackService() {
         return;
       }
       try {
+        await ensurePlayerReady();
         await restoreQueueIfNeeded();
         if (event.action === 'play_pause') {
           const state = await TrackPlayer.getPlaybackState();

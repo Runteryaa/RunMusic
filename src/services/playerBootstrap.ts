@@ -1,4 +1,4 @@
-import { Platform, PermissionsAndroid } from 'react-native';
+import { Platform, PermissionsAndroid, AppState } from 'react-native';
 import TrackPlayer, {
   Capability,
   AppKilledPlaybackBehavior,
@@ -21,6 +21,8 @@ import { initAudioEffects } from './audioEffectsService';
 import { playbackModeTargets } from './queueMath';
 import { ensureActiveTrackArtwork } from './activeTrackArtwork';
 import { resolveDisplayMetadata } from './displayMetadata';
+import { recordEvent } from './memoryDiagnostics';
+import { registerPlayerRepairHandler } from './playerRepairBridge';
 
 let MusicWidgetModule: any = null;
 try {
@@ -88,6 +90,12 @@ export async function syncAppKilledPlaybackBehavior(keepPlaying?: boolean): Prom
 let isPlayerInitializing = false;
 let isPlayerInitialized = false;
 let isGlobalListenersAttached = false;
+/**
+ * Varsayılan oynatma modu (karıştır/tekrar) yalnızca OTURUMUN İLK
+ * kurulumunda uygulanır. Onarım amaçlı yeniden kurulumda uygulanırsa
+ * kullanıcının o an seçtiği mod (ör. karıştır) habersiz sıfırlanırdı.
+ */
+let hasAppliedDefaultMode = false;
 
 /**
  * Kurulumun kendisi (native köprü çağrısı) yanıt vermezse kilit sonsuza kadar
@@ -166,13 +174,40 @@ export async function setupTrackPlayerIfNeeded(): Promise<boolean> {
 
   isPlayerInitializing = true;
   try {
-    // `setupPlayer()` yanıt vermezse süreç kilitlenmesin: en fazla
-    // SETUP_TIMEOUT_MS bekle, sonra devam et (zaten kurulmuş olabilir).
+    /*
+     * `setupPlayer()` yanıt vermezse süreç kilitlenmesin: en fazla
+     * SETUP_TIMEOUT_MS bekle, sonra devam et (zaten kurulmuş olabilir).
+     *
+     * Ret nedeni ayrıca incelenir:
+     * - `player_already_initialized`: native taraf zaten hazır. Devam edilir;
+     *   aksi halde `isPlayerInitialized` sonsuza kadar `false` kalır ve her
+     *   oynatma denemesi boşa bir kurulum çağrısı yapar.
+     * - `android_cannot_setup_player_in_background`: Android arka planda
+     *   kuruluma izin vermez. Başarısız dönülür ki bayrak `false` kalsın ve
+     *   uygulama öne geldiğinde kurulum yeniden denensin.
+     */
     const setupPromise = TrackPlayer.setupPlayer();
-    setupPromise.catch(() => {
-      // Zaten başlatılmışsa veya geç başarısız olursa yut.
-    });
-    await withTimeout(setupPromise, SETUP_TIMEOUT_MS);
+    const setupSettled = setupPromise.then(
+      () => ({ ok: true as const, error: null }),
+      (error: unknown) => ({ ok: false as const, error })
+    );
+    const setupResult = await withTimeout(setupSettled, SETUP_TIMEOUT_MS);
+
+    if (setupResult && !setupResult.ok) {
+      const setupErrorText = String(
+        (setupResult.error as { code?: unknown; message?: unknown })?.code ??
+          (setupResult.error as { message?: unknown })?.message ??
+          setupResult.error ??
+          ''
+      ).toLowerCase();
+      if (setupErrorText.includes('cannot_setup_player_in_background')) {
+        console.warn('[playerBootstrap] setup rejected: app is in background');
+        return false;
+      }
+      if (!setupErrorText.includes('already_initialized')) {
+        console.warn('[playerBootstrap] setup error (devam ediliyor):', setupResult.error);
+      }
+    }
 
     if (Platform.OS === 'android' && Platform.Version >= 33) {
       // İzin diyaloğu oynatıcının kurulmasını bekletmesin. Medya bildirimi
@@ -205,12 +240,18 @@ export async function setupTrackPlayerIfNeeded(): Promise<boolean> {
           ? RepeatMode.Off
           : RepeatMode.Queue;
 
-      if (store.isShuffle !== wantShuffle) store.setIsShuffle(wantShuffle);
-      if (store.isSmartShuffle !== wantSmartShuffle) store.setIsSmartShuffle(wantSmartShuffle);
-      if (savedRepeatMode !== store.repeatMode) {
-        store.setRepeatMode(savedRepeatMode);
+      if (!hasAppliedDefaultMode) {
+        hasAppliedDefaultMode = true;
+        if (store.isShuffle !== wantShuffle) store.setIsShuffle(wantShuffle);
+        if (store.isSmartShuffle !== wantSmartShuffle) store.setIsSmartShuffle(wantSmartShuffle);
+        if (savedRepeatMode !== store.repeatMode) {
+          store.setRepeatMode(savedRepeatMode);
+        }
+        await TrackPlayer.setRepeatMode(savedRepeatMode);
+      } else {
+        // Onarım amaçlı yeniden kurulumda kullanıcının o anki modu korunur.
+        await TrackPlayer.setRepeatMode(store.repeatMode);
       }
-      await TrackPlayer.setRepeatMode(savedRepeatMode);
     } catch {
       // ignore
     }
@@ -227,6 +268,63 @@ export async function setupTrackPlayerIfNeeded(): Promise<boolean> {
   } finally {
     isPlayerInitializing = false;
   }
+}
+
+/**
+ * Native oynatıcının gerçekten ayakta olup olmadığını ölçer.
+ *
+ * En ucuz köprü çağrısı kullanılır. Oynatıcı yok edilmişse (ör. Android, bağlı
+ * arka plan servisini geri kazanıp yeniden oluşturduğunda) bu çağrı reddedilir.
+ */
+async function isNativePlayerAlive(): Promise<boolean> {
+  try {
+    await TrackPlayer.getPlaybackState();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Oynatma başlatmadan önce oynatıcının kullanılabilir olduğundan emin olur.
+ *
+ * NEDEN: `isPlayerInitialized` süreç ömrü boyunca `true` kalıyordu. Android,
+ * uzun süre arka planda kalan uygulamalarda bağlı servisi geri kazanıp yeniden
+ * oluşturabiliyor; bu durumda native oynatıcı yok edilmiş olur ama bayrak
+ * `true` kaldığı için `setupPlayer()` bir daha çağrılmıyordu. Sonuç: oynatma
+ * kısa bir an başlıyor gibi görünüp kendiliğinden susuyor, ardından gelen her
+ * `play()` sessizce başarısız oluyor ve sorun uygulama tamamen kapatılıp
+ * yeniden açılana kadar sürüyordu.
+ */
+export async function ensurePlayerReady(): Promise<boolean> {
+  if (isPlayerInitialized && (await isNativePlayerAlive())) return true;
+
+  if (isPlayerInitialized) {
+    /*
+     * Android yalnızca ÖN PLANDA `setupPlayer()` çağrısına izin verir
+     * (`android_cannot_setup_player_in_background`). Arka planda onarım
+     * denenmez; bayrak da bozulmaz, böylece uygulama öne geldiğinde tek
+     * seferlik onarım yapılır.
+     */
+    if (AppState.currentState !== 'active') return true;
+
+    // Bayrak yanlış: native oynatıcı ayakta değil. Yeniden kuruluma izin ver.
+    isPlayerInitialized = false;
+    isPlayerInitializing = false;
+    try {
+      // Tanılama: bir sonraki çökme raporunda/oturum günlüğünde görünsün.
+      recordEvent('player-reinit', 'native-player-unreachable');
+    } catch {
+      // Tanılama asla oynatma akışını etkilemez.
+    }
+  }
+
+  const ready = await setupTrackPlayerIfNeeded();
+  if (ready) {
+    // Yeniden kurulumda native kuyruk kayboldu: geri yükleme tekrar denenebilsin.
+    restoreQueuePromise = null;
+  }
+  return ready;
 }
 
 let restoreQueuePromise: Promise<boolean> | null = null;
@@ -445,3 +543,67 @@ async function doRestoreQueueIfNeeded(): Promise<boolean> {
   }
   return false;
 }
+
+/**
+ * Native kuyruk boşsa anlık görüntüden geri yüklemeyi ZORLAR.
+ *
+ * NEDEN GEREKLİ: `restoreQueueIfNeeded()` sonucu önbelleğe alır. Uygulama
+ * çalışırken Android bağlı arka plan servisini geri kazanıp yeniden
+ * oluşturursa native kuyruk boşalır ama JS önbelleği "geri yüklendi" demeye
+ * devam eder; bu yüzden önbellek bırakılmadan gerçek geri yükleme çalışmaz.
+ *
+ * Yalnızca native kuyruk TAMAMEN boşken devreye girer; çalan/duraklatılmış bir
+ * kuyruğu asla ezmez. Kayıtlı anlık görüntü yoksa hiçbir şey yapmaz.
+ */
+export async function ensureNativeQueueRestored(): Promise<void> {
+  let nativeQueueLength = 0;
+  try {
+    const queue = await TrackPlayer.getQueue();
+    nativeQueueLength = queue.length;
+  } catch {
+    // Köprü ölü: geri yükleme zaten başarısız olur.
+    return;
+  }
+  if (nativeQueueLength > 0) return;
+
+  const snapshot = await getQueueSnapshot().catch(() => null);
+  if (!snapshot || snapshot.queue.length === 0) return;
+
+  restoreQueuePromise = null;
+  try {
+    await restoreQueueIfNeeded();
+  } catch {
+    // Geri yükleme başarısızsa bir sonraki ön plan denemesinde tekrar denenir.
+  }
+}
+
+/**
+ * Köprü kaybı ("player_not_initialized") sonrası ZORUNLU onarım.
+ *
+ * `ensurePlayerReady` yalnızca "oynatıcı ayakta mı" diye bakar; burada ise
+ * çağıran taraf köprünün koptuğunu bildiği için bayraklar koşulsuz sıfırlanır
+ * ve yeniden kurulum denenir. Ardından kuyruk anlık görüntüden geri yüklenir,
+ * böylece kullanıcı "oynat"a tekrar basmak zorunda kalmaz.
+ */
+export async function recoverPlayerAfterBridgeLoss(): Promise<boolean> {
+  isPlayerInitialized = false;
+  isPlayerInitializing = false;
+  restoreQueuePromise = null;
+  try {
+    recordEvent('player-recover', 'bridge-loss');
+  } catch {
+    // Tanılama asla oynatma akışını etkilemez.
+  }
+
+  const ready = await setupTrackPlayerIfNeeded();
+  if (!ready) return false;
+
+  try {
+    await restoreQueueIfNeeded();
+  } catch {
+    // Kuyruk geri yüklenemese de oynatıcı artık kullanılabilir.
+  }
+  return true;
+}
+
+registerPlayerRepairHandler(recoverPlayerAfterBridgeLoss);
