@@ -3,6 +3,7 @@ import { getArtworkAsync } from '../../modules/audio-artwork/src';
 import { useStore } from '../store/useStore';
 import { useRemoteConnectStore } from '../store/useRemoteConnectStore';
 import { resolveDisplayMetadata } from './displayMetadata';
+import { localFileExists } from './artworkFiles';
 
 /**
  * Active-track artwork resolution.
@@ -111,7 +112,14 @@ export async function ensureActiveTrackArtwork(
   if (!key) return null;
 
   const knownArtwork = findKnownArtwork(track, key);
-  if (knownArtwork) {
+  /*
+   * Bilinen yol `cacheDir/artworks` altında olabilir ve Android önbelleği
+   * temizlemiş olabilir. Bayat yolu native bildirime yazmak kapağın hiç
+   * görünmemesine yol açıyordu; bu yüzden yolu kullanmadan önce varlığını
+   * ölçüyoruz. Dosya yoksa aşağıdaki çıkarma yoluna düşülür ve kapak aynı
+   * (deterministik) yolda yeniden oluşturulur.
+   */
+  if (knownArtwork && (await localFileExists(knownArtwork))) {
     await applyTrackMetadata(track, key, knownArtwork, indexHint);
     return knownArtwork;
   }

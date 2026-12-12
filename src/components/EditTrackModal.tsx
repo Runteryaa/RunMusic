@@ -49,35 +49,53 @@ export interface EditTrackTarget {
 }
 
 /**
- * İnternetten seçilen kapağı cihaza indirir.
+ * Seçilen kapağı KALICI bir yola taşır.
  *
  * NEDEN: kapak yalnızca uzak URL olarak kaydedilirse cihaz çevrimdışıyken,
  * bildirimde ve widget'ta kapak görünmüyordu; lrc.red bağlantısı değişirse de
- * kapak kayboluyordu. Uygulamanın diğer yerleri (çıkarılan kapaklar, sanatçı
- * fotoğrafları) yerel dosya yolu beklediği için kapak buraya kopyalanır.
- * İndirme başarısız olursa uzak URL ile devam edilir — özellik sessizce
- * bozulmaz.
+ * kapak kayboluyordu. Galeriden seçilen kapak ise `ImagePicker`'ın **önbellek**
+ * dizininde kalıyordu; Android önbelleği temizlediğinde (özellikle MIUI/HyperOS)
+ * kullanıcının seçtiği kapak tamamen kayboluyordu. Bu yüzden her iki durum da
+ * uygulamanın kalıcı belge dizinine kopyalanır.
+ *
+ * Taşıma başarısız olursa özgün adresle devam edilir — özellik sessizce bozulmaz.
  */
-async function persistRemoteArtwork(url: string, trackId: string): Promise<string> {
-  if (!/^https?:\/\//i.test(url)) return url;
+async function persistArtworkLocally(uri: string, trackId: string): Promise<string> {
   const baseDir = FileSystem.documentDirectory;
-  if (!baseDir) return url;
+  if (!baseDir) return uri;
+
+  const dir = `${baseDir}track-covers/`;
+  // Zaten kalıcı konumda: her kaydetmede yeniden kopyalamaya gerek yok.
+  if (uri.startsWith(dir)) return uri;
+
+  const isRemote = /^https?:\/\//i.test(uri);
+  const isLocalSource = /^(file|content):\/\//i.test(uri);
+  if (!isRemote && !isLocalSource) return uri;
 
   try {
-    const dir = `${baseDir}track-covers/`;
     await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
-    const rawExt = (url.split(/[?#]/)[0].split('.').pop() || 'jpg').toLowerCase();
+    const rawExt = (uri.split(/[?#]/)[0].split('.').pop() || 'jpg').toLowerCase();
     const ext = /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : 'jpg';
     const safeId = trackId.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 80) || 'cover';
     const target = `${dir}${safeId}.${ext}`;
-    const result = await FileSystem.downloadAsync(url, target);
-    if (result.status >= 200 && result.status < 300 && result.uri) {
-      return result.uri;
+
+    if (isRemote) {
+      const result = await FileSystem.downloadAsync(uri, target);
+      if (result.status >= 200 && result.status < 300 && result.uri) {
+        return result.uri;
+      }
+      return uri;
     }
+
+    // Galeri (content://) veya önbellekteki geçici dosya: kalıcı dizine kopyala.
+    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
+    await FileSystem.copyAsync({ from: uri, to: target });
+    const info = await FileSystem.getInfoAsync(target);
+    if ((info as { exists?: boolean } | null)?.exists) return target;
   } catch (error) {
-    console.warn('[EditTrackModal] kapak indirilemedi, uzak URL kullanılacak:', error);
+    console.warn('[EditTrackModal] kapak kalıcı dizine kopyalanamadı:', error);
   }
-  return url;
+  return uri;
 }
 
 interface EditTrackModalProps {
@@ -350,7 +368,7 @@ export function EditTrackModal({
         // Çevrimiçi seçilen kapak yerel dosyaya indirilir (çevrimdışı/bildirim
         // için). İndirme bitince yol güncellenir; başarısız olursa uzak URL kalır.
         const localArtwork = artworkUri
-          ? await persistRemoteArtwork(artworkUri, track.id)
+          ? await persistArtworkLocally(artworkUri, track.id)
           : undefined;
         const finalArtwork = localArtwork || chosenArtwork;
         const finalMetadata: TrackMetadata = {

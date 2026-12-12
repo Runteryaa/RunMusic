@@ -27,6 +27,9 @@ interface TrackArtworkProps {
 function persistResolvedArtwork(id: string, artwork: string): void {
   const store = useStore.getState();
   const existing = store.metadataMap[id];
+  // Aynı yol zaten kayıtlıysa store'u gereksiz yere yeniden yazma: kütüphane
+  // tüm satırları yeniden çizerdi.
+  if (existing?.artwork === artwork && store.artworkMap[id] === artwork) return;
   store.setBatchTrackMetadata({
     [id]: { ...(existing || {}), artwork },
   });
@@ -65,6 +68,13 @@ export const TrackArtwork = memo(function TrackArtwork({
   // Kaynak dosyası kaybolmuş bir yol için yeniden çıkarılan kapak burada tutulur.
   const [resolvedUri, setResolvedUri] = useState<string | null>(null);
   const [hasError, setHasError] = useState(false);
+  /**
+   * Aynı dosya yolunun yeniden oluşturulmasından sonra `expo-image`'ı yeniden
+   * yüklemeye zorlayan sayaç. `key` olarak kullanılır; `recyclingKey` değişmediği
+   * için tek başına yeniden denemeye yetmez.
+   */
+  const [reloadToken, setReloadToken] = useState(0);
+  const retryCountRef = useRef(0);
   const attemptedRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
 
@@ -79,6 +89,8 @@ export const TrackArtwork = memo(function TrackArtwork({
   useEffect(() => {
     setResolvedUri(null);
     setHasError(false);
+    setReloadToken(0);
+    retryCountRef.current = 0;
     attemptedRef.current = null;
   }, [baseUri]);
 
@@ -92,10 +104,34 @@ export const TrackArtwork = memo(function TrackArtwork({
     attemptedRef.current = token;
     getArtworkAsync(trackUri, trackId ?? null).then((resolved) => {
       if (!isMountedRef.current || !resolved) return;
-      if (resolved === effectiveUri) return;
-      setResolvedUri(resolved);
+
+      // Kapak bulundu: hata durumu her koşulda temizlenir.
       setHasError(false);
       if (trackId) persistResolvedArtwork(trackId, resolved);
+
+      if (resolved !== effectiveUri) {
+        setResolvedUri(resolved);
+        return;
+      }
+
+      /*
+       * YENİDEN ÇIKARILAN YOL, EKRANDAKİ YOLLA AYNI.
+       *
+       * Çıkarılan kapaklar parça kimliğine göre deterministik bir dosyaya
+       * yazılır (`cacheDir/artworks/<id>.jpg`). Önbellek temizlendikten sonra
+       * yeniden çıkarma aynı `file://` yolunu üretir. Eski kod burada "değişiklik
+       * yok" deyip çıkıyor, fakat `hasError` yukarıda `true` kalmış oluyordu; bu
+       * yüzden satır kalıcı olarak nota simgesinde takılı kalıyordu.
+       *
+       * Dosya artık diskte var olduğu için bileşeni yeniden bağlayıp yüklemeyi
+       * tazeliyoruz. Dosya gerçekten okunamıyorsa hata yeniden gelir ve sayaç
+       * sınırından sonra simge gösterilir (sonsuz döngü yok).
+       */
+      if (retryCountRef.current < 2) {
+        retryCountRef.current += 1;
+        attemptedRef.current = null;
+        setReloadToken((n) => n + 1);
+      }
     });
   }, [effectiveUri, trackUri, trackId]);
 
@@ -126,6 +162,7 @@ export const TrackArtwork = memo(function TrackArtwork({
     return (
       <View style={containerStyle}>
         <Image
+          key={`${effectiveUri}::${reloadToken}`}
           source={{ uri: effectiveUri }}
           style={{ width: size, height: size, borderRadius }}
           contentFit="cover"

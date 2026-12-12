@@ -21,7 +21,6 @@ import {
 } from 'react-native';
 import { TouchableOpacity } from './ui/TouchableOpacity';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as MediaLibrary from 'expo-media-library/legacy';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -46,6 +45,7 @@ import { bleCentralService } from '../services/remote/bleCentralService';
 import type { DiscoveredPeer } from '../services/remote/IRemoteTransport';
 import { RUNMUSIC_TCP_PORT, type DiscoveredHost, type RemoteTrackSummary } from '../services/remote/remoteTypes';
 import { TrackArtwork } from './TrackArtwork';
+import { ArtworkBackdrop } from './ArtworkBackdrop';
 import { EditTrackModal } from './EditTrackModal';
 import { AddToPlaylistModal } from './AddToPlaylistModal';
 import { MarqueeText } from './ui/MarqueeText';
@@ -4968,15 +4968,14 @@ function FullscreenPlayerModalImpl({ expandAnim }: { expandAnim?: Animated.Value
         },
       ]}>
       {/* Kapak görseli: asıl bulanıklık aşağıdaki GlassBackdrop tarafından
-          donanım hızlandırmalı olarak uygulanır (Image blurRadius pahalıydı). */}
-      {currentArtworkUri ? (
-        <Image
-          source={{ uri: currentArtworkUri }}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-          transition={500}
-        />
-      ) : null}
+          donanım hızlandırmalı olarak uygulanır (Image blurRadius pahalıydı).
+          Katman, bayat `file://` yolu veya önbellek temizliği durumunda kapağı
+          kendisi yeniden çıkarır (bkz. ArtworkBackdrop). */}
+      <ArtworkBackdrop
+        uri={currentArtworkUri}
+        trackId={resolvedTrackId || localActiveTrack?.id || null}
+        trackUri={localActiveTrack?.url || null}
+      />
       {/* Cam katman: kapağı bulanıklaştırıp koyu perdeyle okunabilirlik verir.
           Perde saydam tutulur: oynatıcı "camın arkasındaki kapak" gibi
           görünür, düz siyah bir zemin gibi değil. */}
