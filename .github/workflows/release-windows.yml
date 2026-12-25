@@ -147,9 +147,7 @@ jobs:
             - 📌 Diğer pencerelerin üzerinde tutma (Pin) ve Sistem Tepsisi (Tray) entegrasyonu
           files: |
             desktop/installer_output/RunMusic-Remote-Setup-${{ env.VERSION }}.exe
-            desktop/installer_output/RunMusic-Remote-Setup.exe
             desktop/target/release/runmusic-win-${{ env.VERSION }}.exe
-            desktop/target/release/runmusic-win.exe
             desktop/installer_output/checksums.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
